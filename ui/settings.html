@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>悟空設定視窗</title>
+<meta name="claude:search" content="悟空桌面寵物的設定視窗外觀樣品。可以切換 AI 連動、人物與狀態、外觀與位置、一般四個分頁，拖曳螢幕圖上的悟空看位置、調透明度和大小，也能打開匯入角色的說明視窗。橘色與藍色道服配色的桌面軟體設定畫面（preferences window mock-up）。">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#171a21);--side:light-dark(#17408b,#0f2450);--panel:light-dark(#fff4e6,#222630);--line:light-dark(#ead9c2,#363c49);
+--ink:light-dark(#1b1d24,#f1ede6);--dim:light-dark(#6a5f52,#b3ab9d);--gi:light-dark(#e8620c,#ff8a35);--gitext:light-dark(#b84700,#ff9d55);--on:light-dark(#fff,#1b1206);
+--blue:light-dark(#17408b,#8db4ff);--ok:light-dark(#17703f,#6fd39b);--bad:light-dark(#b3261e,#ff9a90)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"PingFang TC","Microsoft JhengHei UI","Noto Sans TC",sans-serif;display:grid;grid-template-columns:212px minmax(0,1fr);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--gi);outline-offset:2px}
+h1{font-size:25px;line-height:1.2;margin:0 0 4px;font-weight:700}
+h2{font-size:16px;margin:26px 0 10px;font-weight:700}
+p{margin:0}.dim{color:var(--dim)}.small{font-size:13px}
+img{max-width:100%;display:block}
+
+aside{background:var(--side);color:#fff;display:flex;flex-direction:column;padding:18px 12px 0;overflow:hidden}
+aside button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 12px;margin-bottom:4px;border:0;border-radius:9px;background:none;color:#dfe8fb;text-align:left}
+aside button:hover{background:#ffffff1c}aside button[aria-selected=true]{background:var(--gi);color:var(--on);font-weight:700}
+aside button:disabled{opacity:.55;cursor:default;background:none}
+aside svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+aside small{margin-left:auto;font-size:13px}
+.now{margin:auto -12px 0;background:linear-gradient(#f9a03c,#f2701d);padding:12px 10px 0;text-align:center;color:#2a1200}
+.now b{display:block;font-size:15px}.now span{font-size:13px}.now img{width:150px;height:150px;margin:0 auto}
+
+main{overflow:auto;padding:26px 30px 34px;scrollbar-gutter:stable}
+section[hidden]{display:none}
+.row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}
+.row>div:first-child{flex:1}.row b{font-weight:600}
+.sw{appearance:none;flex:none;width:46px;height:27px;border-radius:99px;background:light-dark(#b9b2a8,#545b69);position:relative;margin:0;cursor:pointer;transition:background .15s}
+.sw::after{content:"";position:absolute;inset:3px auto 3px 3px;width:21px;border-radius:50%;background:#fff;transition:translate .15s}
+.sw:checked{background:var(--gi)}.sw:checked::after{translate:19px 0}
+.btn{min-height:38px;padding:0 15px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.btn:hover{border-color:var(--gi)}.btn.main{background:var(--gi);border-color:var(--gi);color:var(--on);font-weight:700}
+.seg{display:inline-flex;flex-wrap:wrap;background:var(--panel);border-radius:9px;padding:3px}
+.seg button{border:0;background:none;min-height:36px;padding:0 14px;border-radius:7px}.seg button[aria-pressed=true]{background:var(--gi);color:var(--on);font-weight:700}
+input[type=text],select{min-height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 11px}
+input[type=range]{accent-color:var(--gi);width:100%;height:28px;margin:0}
+code,pre{font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
+pre{margin:8px 0;padding:11px 13px;background:var(--panel);border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.ai{border-bottom:1px solid var(--line);padding:14px 0}.ai header{display:flex;align-items:center;gap:13px}
+.mark{flex:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:15px;color:#fff}
+.ai header div{flex:1}.ai b{font-size:16px}.st{font-size:13px}.st.ok{color:var(--ok)}.st.no{color:var(--dim)}.st.run{color:var(--gitext);font-weight:700}
+.ai details{margin:6px 0 0 53px;font-size:14px}.ai summary{cursor:pointer;color:var(--blue);padding:4px 0}
+.note{background:var(--panel);border-radius:10px;padding:12px 15px;margin:16px 0 4px}
+
+.prof{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 18px}.prof select{min-width:170px}
+.tabs{display:flex;gap:4px;border-bottom:2px solid var(--gi);overflow-x:auto}
+.tabs button{flex:none;border:0;background:none;min-height:42px;padding:0 15px;border-radius:9px 9px 0 0}
+.tabs button[aria-selected=true]{background:var(--gi);color:var(--on);font-weight:700}
+.state{display:grid;grid-template-columns:250px minmax(0,1fr);gap:26px;padding-top:20px}
+.stage{background:linear-gradient(light-dark(#bfe0f7,#24446e) 72%,light-dark(#f0c48a,#6b4a27) 72%);border-radius:12px;height:262px;display:grid;place-items:end center;overflow:hidden}
+.stage img{width:240px}
+.chars{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.chars button{border:2px solid var(--line);border-radius:11px;background:var(--bg);padding:6px 6px 8px;min-height:124px;font-size:14px}
+.chars button[aria-pressed=true]{border-color:var(--gi);background:var(--panel);font-weight:700}
+.chars img{height:82px;margin:0 auto}.chars .add{border-style:dashed;color:var(--gitext)}.chars .add i{display:block;font:300 44px/82px sans-serif}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{min-height:38px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--bg)}
+.chips button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:var(--bg);font-weight:600}
+.num{display:inline-flex;align-items:center;gap:8px}.num input{width:72px;text-align:center}
+
+.desk{position:relative;width:100%;aspect-ratio:16/9;max-height:330px;border-radius:12px;border:8px solid light-dark(#2b2f38,#05070a);background:linear-gradient(165deg,#5fa8dd,#a6d3ef 62%,#f6cf95);overflow:hidden;touch-action:none;margin-top:14px}
+.desk::before{content:"";position:absolute;inset:0 0 auto;height:4%;background:#ffffffb0}
+.desk .win{position:absolute;left:9%;top:15%;width:48%;height:56%;border-radius:8px;background:#fffffff0;box-shadow:0 6px 18px #0003;z-index:2}
+.desk .win::before{content:"";display:block;height:13%;background:#e3e6ec;border-radius:8px 8px 0 0}
+#pet{position:absolute;cursor:grab;z-index:3;user-select:none;touch-action:none}#pet:active{cursor:grabbing}#pet img{width:100%;pointer-events:none}
+#pet.lock{cursor:not-allowed}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 30px}.two label{display:block;padding-top:14px;font-weight:600}.two output{float:right;color:var(--gitext)}
+
+dialog{border:0;border-radius:14px;padding:0;width:min(760px,94vw);max-height:92vh;background:var(--bg);color:var(--ink);box-shadow:0 20px 60px #0007}
+dialog::backdrop{background:#0b1733a8}
+.dlg{padding:22px 26px 24px}.dlg header{display:flex;align-items:start;gap:12px}.dlg header div{flex:1}
+.drop{border:2px dashed var(--gi);border-radius:12px;background:var(--panel);text-align:center;padding:20px;margin:16px 0}
+.spec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.spec div{background:var(--panel);border-radius:9px;padding:10px 12px;font-size:13px}.spec b{display:block;font-size:16px}
+.res{list-style:none;margin:10px 0;padding:0}.res li{padding:5px 0 5px 28px;position:relative}.res li::before{position:absolute;left:4px;font-weight:800}
+.res .y::before{content:"✓";color:var(--ok)}.res .n::before{content:"✕";color:var(--bad)}
+.res .n{color:var(--bad)}
+@media(max-width:640px){body{display:block;overflow:auto;height:auto}aside{padding:8px;flex-direction:row;overflow-x:auto}aside button{width:auto;flex:none;margin:0}.now{display:none}main{padding:20px 16px}.state,.two{grid-template-columns:minmax(0,1fr)}.spec{grid-template-columns:repeat(2,minmax(0,1fr))}aside small{margin-left:4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<aside role="tablist" aria-label="設定分頁">
+<button role="tab" data-t="ai"><svg viewBox="0 0 24 24"><path d="M9 15l6-6M8 11l-3 3a4 4 0 005.7 5.7l2.8-2.8M16 13l3-3a4 4 0 00-5.7-5.7l-2.8 2.8"/></svg>AI 連動</button>
+<button role="tab" data-t="who"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.4 4-6.5 8-6.5s7.200 2.100 8 6.500"/></svg>人物與狀態</button>
+<button role="tab" data-t="look"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>外觀與位置</button>
+<button role="tab" data-t="misc"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>一般</button>
+<button disabled><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg>聊天<small>第二階段</small></button>
+<div class="now"><b id="nowname"></b><span id="nowwhy"></span><img id="nowimg" alt="目前的悟空"></div>
+</aside>
+
+<main>
+<section id="ai">
+<h1>AI 連動</h1><p class="dim">勾選的工具一開始工作，悟空就會跟著動。可以勾好幾個。</p>
+<p class="note" id="aisum" role="status"></p>
+<div id="ailist"></div>
+<h2>自訂連動</h2>
+<div id="cust"></div>
+<button class="btn" id="addc" style="margin-top:12px">新增自訂連動</button>
+</section>
+
+<section id="who" hidden>
+<h1>人物與狀態</h1><p class="dim">每種狀態都能各自選角色，也能決定什麼時候出現。</p>
+<div class="prof"><label for="prof">設定檔</label><select id="prof"><option>預設</option><option>上班安靜版</option></select><button class="btn" id="pnew">另存新設定檔</button><button class="btn">匯出</button><button class="btn">匯入</button></div>
+<div class="tabs" role="tablist" aria-label="狀態" id="sts"></div>
+<div class="state"><div><div class="stage"><img id="big" alt=""></div><p class="small dim" id="info" style="margin-top:8px"></p></div>
+<div><h2 style="margin-top:0">使用的角色</h2><div class="chars" id="chars"></div>
+<h2>什麼時候顯示</h2><div class="chips" id="trig"></div><p class="small dim" style="margin-top:9px">一個時機只會屬於一種狀態，選了就會從原本的狀態搬過來。</p>
+<div id="extra"></div></div></div>
+</section>
+
+<section id="look" hidden>
+<h1>外觀與位置</h1><p class="dim">直接拖曳圖上的悟空，桌面上的會同步移動。</p>
+<div class="desk" id="desk"><div class="win" id="win"></div><div id="pet" tabindex="0" role="img" aria-label="悟空的位置，可用方向鍵移動"><img alt=""></div></div>
+<div class="prof" style="margin:12px 0 0"><select id="mon" aria-label="螢幕"><option>主螢幕（2560×1440）</option><option>第二螢幕（1291×933）</option></select><span class="seg" id="snap"><button data-x="0">靠左</button><button data-x=".5">置中</button><button data-x="1">靠右</button></span></div>
+<div class="two"><label>大小<output id="so"></output><input id="size" type="range" min="80" max="600" step="10" value="360"></label><label>透明度<output id="oo"></output><input id="opa" type="range" min="20" max="100" value="100"></label></div>
+<h2>顯示層級</h2><span class="seg" id="lev"><button>最上層</button><button>一般視窗</button><button aria-pressed="true">最底層</button></span>
+<div style="margin-top:14px">
+<div class="row"><div><b>自動置右</b><p class="small dim">不管換什麼動作，身體右邊都對齊同一條線</p></div><input class="sw" type="checkbox" id="auto" checked aria-label="自動置右"></div>
+<div class="row"><div><b>鎖定位置</b><p class="small dim">不會被不小心拖走，點一下仍然會說話</p></div><input class="sw" type="checkbox" id="lock" aria-label="鎖定位置"></div>
+<div class="row"><div><b>滑鼠完全穿過</b><p class="small dim">悟空只負責顯示，點擊一律落到後面的視窗</p></div><input class="sw" type="checkbox" id="thru" aria-label="滑鼠完全穿過"></div></div>
+</section>
+
+<section id="misc" hidden>
+<h1>一般</h1><p class="dim">改動會馬上套用，不用按儲存。</p><div style="margin-top:12px">
+<div class="row"><div><b>開機自動啟動</b></div><input class="sw" type="checkbox" checked aria-label="開機自動啟動"></div>
+<div class="row"><div><b>點一下會說話</b></div><input class="sw" type="checkbox" checked aria-label="點一下會說話"></div>
+<div class="row"><div><b>全部恢復預設</b><p class="small dim">匯入的角色會保留</p></div><button class="btn">恢復預設</button></div>
+<div class="row"><div><b>版本</b><p class="small dim">1.1.0（外觀樣品）</p></div><button class="btn">打開下載頁</button></div></div>
+</section>
+</main>
+
+<dialog id="imp" aria-labelledby="imph"><div class="dlg">
+<header><div><h1 id="imph">匯入角色</h1><p class="dim">放進「<span id="impst"></span>」。不符合的檔案會擋下來，並告訴你哪裡要改。</p></div><button class="btn" data-x>關閉</button></header>
+<div class="drop"><b>把檔案拖到這裡</b><p class="small dim" style="margin:4px 0 12px">動態 WebP、APNG、GIF，或不會動的 PNG</p><button class="btn main">選擇檔案</button>
+<p class="small dim" style="margin-top:12px">樣品示範：<button class="btn" data-r="1">合格的檔案</button> <button class="btn" data-r="0">不合格的檔案</button></p><ul class="res" id="res" style="text-align:left;max-width:430px;margin-inline:auto"></ul></div>
+<div class="spec"><div><b>透明背景</b>一定要有。MP4 沒有透明，不能用</div><div><b>正方形</b>建議 800×800，最少 256，最多 1024</div><div><b>3～4 秒</b>可以 1～8 秒，最多 120 格</div><div><b>每秒 12～16 格</b>可以 8～30 格</div><div><b>頭尾同一個姿勢</b>循環時才不會跳一下</div><div><b>30 MB 以內</b>腳底離下緣約 5%，換動作才會站在同一條線</div></div>
+<h2>用 AI 產生</h2><p>先請 AI 畫一張站好的全身圖，再用「圖片變影片」讓它動起來，最後去掉綠色背景、存成動態 WebP。</p>
+<div class="seg" id="pseg" style="margin-top:10px"><button aria-pressed="true">第一步：畫圖</button><button>第二步：變成動畫</button></div><pre id="prompt"></pre>
+<div class="prof" style="margin:0"><button class="btn" id="copy">複製提示詞</button><button class="btn">另存範例檔</button></div>
+</div></dialog>
+
+<script>{
+const IMG=/*IMG*/{};
+const $=i=>document.getElementById(i),all=(s,r=document)=>[...r.querySelectorAll(s)];
+const S={working:{n:"工作中",t:["think","tool"]},happy:{n:"開心",t:["done","free"]},sleeping:{n:"睡著",t:["idle"]},waiting:{n:"等待",t:["ask"]},idle:{n:"閒置",t:[]},c1:{n:"思考中",t:[],img:"waiting"}};
+const T={think:"AI 思考、產生訊息",tool:"AI 使用工具",ask:"等你同意或回覆",done:"剛做完",free:"平常沒工作",idle:"太久沒工作"};
+const C=[["悟空","working"],["悟空・站立","idle"],["悟空・歡呼","happy"]];
+let cur="working",tab="ai",pick={},sleep=30,done=8;
+const im=k=>IMG[S[k].img||k];
+const AI=[
+ {n:"Claude Code",m:"C",c:"#c15f3c",on:1,s:"run",w:"正在工作",d:"會在 ~/.claude/settings.json 加上通知，原本的設定都保留，修改前先備份。"},
+ {n:"Codex",m:"Cx",c:"#2c2f36",on:0,s:"no",w:"這台電腦沒有找到",d:"勾選後，第一次打開 Codex 要輸入 /hooks 按下信任，這是 Codex 的安全規定。"},
+ {n:"GitHub Copilot",m:"Gh",c:"#6e40c9",on:0,s:"no",w:"這台電腦沒有找到",d:"支援 Copilot CLI。會在 ~/.copilot/hooks 放一個獨立檔案，取消勾選就刪掉。"},
+ {n:"Google Antigravity",m:"Ag",c:"#1a73e8",on:1,s:"ok",w:"已連動，目前沒在工作",d:"App、IDE 和指令版共用同一份設定，勾一次全部有效。"}];
+const CU=[{n:"我的本機模型",on:1,way:0}];
+function ai(){
+ $("ailist").innerHTML=AI.map((a,i)=>`<div class="ai"><header><span class="mark" style="background:${a.c}">${a.m}</span><div><b>${a.n}</b><p class="st ${a.on||a.s=="no"?a.s:"no"}">${a.on||a.s=="no"?a.w:"沒有連動"}</p></div><input class="sw" type="checkbox" data-a="${i}" ${a.on?"checked":""} aria-label="連動 ${a.n}"></header><details><summary>會改動什麼</summary>${a.d}</details></div>`).join("");
+ $("cust").innerHTML=CU.map((c,i)=>`<div class="ai"><header><span class="mark" style="background:#17703f">自</span><div><input type="text" value="${c.n}" aria-label="名稱" style="width:min(240px,100%)"></div><input class="sw" type="checkbox" data-c="${i}" ${c.on?"checked":""} aria-label="連動 ${c.n}"></header><div style="margin:10px 0 0 53px"><span class="seg"><button data-w="${i}0" aria-pressed="${c.way==0}">AI API 轉接</button><button data-w="${i}1" aria-pressed="${c.way==1}">執行指令</button></span>${c.way==0?`<p style="margin-top:10px">原本的 API 網址</p><input type="text" value="http://localhost:11434/v1" style="width:100%" aria-label="API 網址"><p style="margin-top:10px">把你的聊天軟體改成連這個網址，悟空就知道 AI 正在回覆：</p><pre>http://127.0.0.1:47821/${i+1}/v1</pre><p class="small dim">只在這台電腦裡轉送，不會記下內容或金鑰。</p>`:`<p style="margin-top:10px">任何程式在開始和結束時執行這兩行就行：</p><pre>goku-pet --state working --from my-ai
+goku-pet --state done --from my-ai</pre>`}</div></div>`).join("");
+ const n=[...AI,...CU].filter(x=>x.on).length;$("aisum").textContent=n?`已連動 ${n} 個。只要其中一個在工作，悟空就會工作；全部做完才會慶祝。`:"一個都沒勾：悟空只會單純顯示，不會跟著任何 AI 切換。";
+ now()}
+function now(){const on=AI[0].on;const k=tab=="who"?cur:on?"working":"happy";$("nowimg").src=im(k);$("nowname").textContent=S[k].n;$("nowwhy").textContent=tab=="who"?"預覽中":on?"Claude Code 正在工作":"單純顯示"}
+function who(){
+ $("sts").innerHTML=Object.entries(S).map(([k,s])=>`<button role="tab" data-s="${k}" aria-selected="${k==cur}">${s.n}</button>`).join("")+`<button id="adds">＋ 新增狀態</button>`;
+ const p=pick[cur]??0,src=p?IMG[C[p][1]]:im(cur);$("big").src=src;$("big").alt=S[cur].n+"的預覽";
+ $("info").textContent="800×800，48 格，"+({sleeping:"4.8",idle:"3.4",waiting:"3.4"}[cur]||"3.0")+" 秒";
+ $("chars").innerHTML=C.map((c,i)=>`<button data-p="${i}" aria-pressed="${i==p}"><img src="${i?IMG[c[1]]:im(cur)}" alt="">${c[0]}</button>`).join("")+`<button class="add" id="open"><i>＋</i>匯入角色</button>`;
+ $("trig").innerHTML=Object.entries(T).map(([k,n])=>`<button data-g="${k}" aria-pressed="${S[cur].t.includes(k)}">${n}</button>`).join("");
+ const t=S[cur].t;$("extra").innerHTML=(t.includes("idle")?`<h2>多久沒工作就切換</h2><span class="num"><input type="text" inputmode="numeric" id="slp" value="${sleep}" aria-label="分鐘">分鐘</span>`:"")+(t.includes("done")?`<h2>做完後顯示多久</h2><span class="num"><input type="text" inputmode="numeric" id="dn" value="${done}" aria-label="秒">秒，之後回到「平常沒工作」</span>`:"")+(S[cur].img?`<h2>自訂狀態</h2><button class="btn" id="del">刪除這個狀態</button>`:"");
+ now()}
+let px=1,py=1;
+function look(){const d=$("desk"),w=d.clientWidth,h=d.clientHeight,z=Math.max(26,$("size").value/1440*h),p=$("pet");
+ p.style.width=p.style.height=z+"px";const a=$("auto").checked;if(a)px=1;const ex=a?z*.13:0;
+ p.style.left=px*(w-z)+ex-(a?w*.012:0)+"px";p.style.top=h*.04+py*(h*.96-z)+"px";p.style.opacity=$("opa").value/100;
+ p.className=$("lock").checked?"lock":"";$("so").textContent=$("size").value;$("oo").textContent=$("opa").value+"%";p.firstChild.src=IMG.working;
+ const l=all("button",$("lev")).findIndex(b=>b.ariaPressed=="true");p.style.zIndex=l==0?3:1}
+function go(t){tab=t;all("[data-t]").forEach(b=>b.ariaSelected=b.dataset.t==t);all("main>section").forEach(s=>s.hidden=s.id!=t);document.querySelector("main").scrollTop=0;if(t=="look")look();now()}
+const P=["可愛的小男孩角色，全身，站姿，雙腳分開，面向前方，手臂自然放下，\n乾淨的賽璐璐動畫風格，線條清楚，\n純綠色背景 (#00B140)，沒有影子，沒有地板，四周留白，正方形構圖","同一個角色坐在桌前打電腦，動作輕柔，\n鏡頭固定不動，背景維持純綠色，衣服和顏色不變，\n第一格和最後一格是同一個姿勢，可以無縫循環，\n長度 3 秒，每秒 16 格"];
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+ if(d.t)go(d.t);else if(d.s){cur=d.s;who()}else if(d.p){pick[cur]=+d.p;who()}
+ else if(d.g){const h=S[cur].t.includes(d.g);for(const k in S)S[k].t=S[k].t.filter(x=>x!=d.g);if(!h)S[cur].t.push(d.g);who()}
+ else if(d.w){CU[+d.w[0]].way=+d.w[1];ai()}
+ else if(b.id=="addc"){CU.push({n:"新的連動",on:1,way:1});ai()}
+ else if(b.id=="adds"){const k="c"+Date.now();S[k]={n:"自訂 "+(Object.keys(S).length-4),t:[],img:"idle"};cur=k;who()}
+ else if(b.id=="del"){delete S[cur];cur="working";who()}
+ else if(b.id=="open"){$("impst").textContent=S[cur].n;$("res").innerHTML="";$("imp").showModal()}
+ else if(b.id=="pnew"){$("prof").add(new Option("新設定檔 "+$("prof").length,"",1,1))}
+ else if(b.hasAttribute("data-x")&&b.closest("dialog"))$("imp").close();
+ else if(d.r)$("res").innerHTML=(d.r=="1"?[["y","動態 WebP，有透明背景"],["y","800×800，正方形"],["y","48 格，3.0 秒"],["y","頭尾接得起來"],["y","可以使用，已加入角色清單"]]:[["y","動態 GIF"],["n","沒有透明背景：請先去背"],["n","1920×1080，不是正方形：請裁成正方形"],["n","12 秒太長：最多 8 秒"]]).map(r=>`<li class="${r[0]}">${r[1]}</li>`).join("");
+ else if(b.parentNode.id=="lev"||b.parentNode.id=="pseg"){all("button",b.parentNode).forEach(x=>x.ariaPressed=x==b);if(b.parentNode.id=="lev")look();else $("prompt").textContent=P[all("button",$("pseg")).indexOf(b)]}
+ else if(b.parentNode.id=="snap"){px=+d.x;py=1;$("auto").checked=px==1;look()}
+ else if(b.id=="copy"){navigator.clipboard?.writeText($("prompt").textContent).then(()=>{b.textContent="已複製";setTimeout(()=>b.textContent="複製提示詞",1500)},()=>{})}});
+document.addEventListener("change",e=>{const d=e.target.dataset;if(d.a){const a=AI[d.a];a.on=e.target.checked;if(a.on&&a.s=="no")a.on=1;ai()}if(d.c){CU[d.c].on=e.target.checked;ai()}if(["auto","lock","thru"].includes(e.target.id))look();if(e.target.id=="slp")sleep=e.target.value;if(e.target.id=="dn")done=e.target.value});
+for(const i of["size","opa"])$(i).addEventListener("input",look);
+let g=null;const pet=$("pet");
+pet.addEventListener("pointerdown",e=>{if($("lock").checked)return;pet.setPointerCapture(e.pointerId);g=[e.clientX-pet.offsetLeft,e.clientY-pet.offsetTop]});
+pet.addEventListener("pointermove",e=>{if(!g)return;const d=$("desk"),z=pet.offsetWidth,q=v=>Math.max(0,Math.min(1,v));$("auto").checked=false;px=q((e.clientX-g[0])/(d.clientWidth-z));py=q((e.clientY-g[1]-d.clientHeight*.04)/(d.clientHeight*.96-z));look()});
+pet.addEventListener("pointerup",()=>g=null);
+pet.addEventListener("keydown",e=>{const m={ArrowLeft:[-.03,0],ArrowRight:[.03,0],ArrowUp:[0,-.03],ArrowDown:[0,.03]}[e.key];if(!m||$("lock").checked)return;e.preventDefault();$("auto").checked=false;px=Math.max(0,Math.min(1,px+m[0]));py=Math.max(0,Math.min(1,py+m[1]));look()});
+addEventListener("resize",look);$("prompt").textContent=P[0];ai();who();go(["ai","who","look","misc"].includes(location.hash.slice(1))?location.hash.slice(1):"ai");
+}</script>
+</body></html>

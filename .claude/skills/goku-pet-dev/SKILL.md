@@ -19,6 +19,8 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 | `src/hooks.rs` | 修改 Claude Code 的 `settings.json` |
 | `src/platform/{mac,win}.rs` | 視窗、滑鼠位置、螢幕清單。兩邊的 `Surface` 函式必須一樣 |
 
+新功能的規劃在 `docs/PLAN.md`，動工前先看，做完要更新狀態。`ui/settings.html` 是設定視窗的外觀，資料目前是假的。
+
 ## 不能改壞的規則
 
 1. **畫質不能變差。** 動畫一律用**無損** WebP。有損就算品質 100，顏色邊緣仍然有誤差（PSNR 約 38 dB）。`tools/make_clips.py` 會逐格核對，不要拿掉。
