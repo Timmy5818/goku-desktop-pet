@@ -4,8 +4,8 @@
 //! winit 會整組重寫樣式，把我們加的 WS_EX_LAYERED 弄掉，畫面就消失了。
 
 use crate::{
+    config::Level,
     layout::{Rect, Screen},
-    settings::Level,
 };
 use std::{cell::Cell, ptr};
 use tray_icon::menu::{ContextMenu, Menu};
@@ -274,4 +274,98 @@ impl Surface {
         // SAFETY: hwnd 有效
         unsafe { menu.show_context_menu_for_hwnd(self.hwnd as isize, None) };
     }
+}
+
+/// 視窗屬於哪個執行檔（小寫檔名）
+fn exe_of(hwnd: HWND) -> Option<(String, String)> {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        },
+    };
+    let (mut pid, mut buf, mut n) = (0u32, [0u16; 1024], 1024u32);
+    // SAFETY: 緩衝區長度一致；控制代碼用完就關
+    let ok = unsafe {
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if p.is_null() {
+            return None;
+        }
+        let ok = QueryFullProcessImageNameW(p, 0, buf.as_mut_ptr(), &mut n);
+        CloseHandle(p);
+        ok
+    };
+    let path = String::from_utf16_lossy(&buf[..n as usize]);
+    let stem = std::path::Path::new(&path)
+        .file_stem()?
+        .to_string_lossy()
+        .into_owned();
+    (ok != 0).then(|| (stem.to_lowercase(), stem))
+}
+
+unsafe extern "system" fn add_app(h: HWND, out: LPARAM) -> i32 {
+    // SAFETY: out 是 running_apps() 裡的 Vec，列舉期間一直有效
+    unsafe {
+        let list = &mut *(out as *mut Vec<(String, String)>);
+        let tool = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0;
+        if IsWindowVisible(h) != 0 && !tool && GetWindowTextLengthW(h) > 0 {
+            list.extend(exe_of(h));
+        }
+    }
+    1
+}
+
+/// 正在執行、有視窗的程式：（id, 名稱）
+pub fn running_apps() -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = Vec::new();
+    // SAFETY: 回呼只在這個呼叫期間使用 v
+    unsafe { EnumWindows(Some(add_app), &raw mut v as LPARAM) };
+    // 系統自己的視窗，選了也沒意義
+    const SYSTEM: [&str; 5] = [
+        "applicationframehost",
+        "textinputhost",
+        "systemsettings",
+        "shellexperiencehost",
+        "kintoun",
+    ];
+    v.retain(|a| !SYSTEM.contains(&a.0.as_str()));
+    v.sort();
+    v.dedup_by(|a, b| a.0 == b.0);
+    v
+}
+
+pub fn front_app() -> Option<String> {
+    // SAFETY: 沒有參數
+    let h = unsafe { GetForegroundWindow() };
+    (!h.is_null()).then(|| exe_of(h)).flatten().map(|a| a.0)
+}
+
+/// 多久沒動滑鼠和鍵盤
+pub fn input_idle() -> std::time::Duration {
+    use windows_sys::Win32::{
+        System::SystemInformation::GetTickCount,
+        UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+    };
+    let mut i = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: 指向本地變數；計時器每 49 天會歸零，用 wrapping_sub 處理
+    let ms = unsafe {
+        if GetLastInputInfo(&mut i) == 0 {
+            return std::time::Duration::ZERO;
+        }
+        GetTickCount().wrapping_sub(i.dwTime)
+    };
+    std::time::Duration::from_millis(ms as u64)
+}
+
+/// 介面語言（zh-TW、ja-JP…）
+pub fn languages() -> Vec<String> {
+    use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
+    let mut b = [0u16; 85];
+    // SAFETY: 長度與緩衝區一致
+    let n = unsafe { GetUserDefaultLocaleName(b.as_mut_ptr(), b.len() as i32) };
+    vec![String::from_utf16_lossy(&b[..(n.max(1) - 1) as usize])]
 }

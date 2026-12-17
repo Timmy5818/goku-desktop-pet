@@ -1,8 +1,8 @@
 //! macOS：用一個 CALayer 顯示畫面；座標單位是「點」，左上角為原點。
 
 use crate::{
+    config::Level,
     layout::{Rect, Screen},
-    settings::Level,
 };
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{
@@ -187,4 +187,48 @@ impl Surface {
         // SAFETY: view 在 self 存在期間有效
         unsafe { menu.show_context_menu_for_nsview(Retained::as_ptr(&self.view).cast(), None) };
     }
+}
+
+/// 正在執行、有視窗的程式：（id, 名稱）
+pub fn running_apps() -> Vec<(String, String)> {
+    use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
+    let mut v: Vec<_> = NSWorkspace::sharedWorkspace()
+        .runningApplications()
+        .iter()
+        .filter(|a| a.activationPolicy() == NSApplicationActivationPolicy::Regular)
+        .filter_map(|a| {
+            Some((
+                a.bundleIdentifier()?.to_string(),
+                a.localizedName()?.to_string(),
+            ))
+        })
+        .collect();
+    v.sort_by(|a, b| a.1.cmp(&b.1));
+    v.dedup_by(|a, b| a.0 == b.0);
+    v
+}
+
+pub fn front_app() -> Option<String> {
+    use objc2_app_kit::NSWorkspace;
+    let a = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    Some(a.bundleIdentifier()?.to_string())
+}
+
+/// 多久沒動滑鼠和鍵盤
+pub fn input_idle() -> std::time::Duration {
+    use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
+    let any = CGEventType(u32::MAX); // kCGAnyInputEventType
+    let s = CGEventSource::seconds_since_last_event_type(
+        CGEventSourceStateID::CombinedSessionState,
+        any,
+    );
+    std::time::Duration::from_secs_f64(s.clamp(0.0, 1e9))
+}
+
+/// 介面語言（zh-Hant-TW、ja-JP…）
+pub fn languages() -> Vec<String> {
+    objc2_foundation::NSLocale::preferredLanguages()
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
 }
