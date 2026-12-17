@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""把 Noto Sans 裁到只剩台詞會用到的字。需要 fonttools。
+用法：make_font.py <NotoSansJP[wght].ttf> <NotoSansTC[wght].ttf>（都在 fonts.google.com/noto）
+台詞第一行是日文 → JP 字型，第二行是中文 → TC 字型；繁中字型沒有「戦」這類日文漢字，不能共用一套。"""
+import re, sys
+from pathlib import Path
+from fontTools import subset
+from fontTools.ttLib import TTFont
+from fontTools.varLib import instancer
+R = Path(__file__).resolve().parent.parent
+lines = [s.split("\\n") for s in re.findall(r'"((?:[^"\\]|\\.)*\\n(?:[^"\\]|\\.)*)"', (R/"src/lines.rs").read_text("utf-8"))]
+for src, name, text in ((sys.argv[1], "JP", "".join(l[0] for l in lines) + "Z"), (sys.argv[2], "TC", "".join("".join(l[1:]) for l in lines))):
+    f = instancer.instantiateVariableFont(TTFont(src), {"wght": 500})
+    missing = {c for c in text if ord(c) not in f.getBestCmap()}
+    assert not missing, f"{name} 字型沒有這些字：{missing}"
+    o = subset.Options(); o.layout_features = []; o.hinting = False; o.name_IDs = [0, 1, 2, 13, 14]
+    s = subset.Subsetter(o); s.populate(text=text); s.subset(f)
+    out = R/f"assets/font/NotoSans{name}-subset.ttf"; f.save(out); print(out.name, out.stat().st_size, "bytes")
