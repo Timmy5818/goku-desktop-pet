@@ -117,21 +117,46 @@ impl Pet {
         self.keep_inside(s);
     }
 
-    /// 視窗範圍：人物＋上方泡泡。靠近螢幕邊時往內移，泡泡才不會被切掉
-    pub fn window(&self, s: &Screen) -> Rect {
+    /// 視窗範圍：人物＋上方泡泡（高 `bubble`，設計尺寸）。靠近螢幕邊時往內移，泡泡才不會被切掉
+    pub fn window(&self, s: &Screen, bubble: f64) -> Rect {
         let w = self.rect.w.max(MIN_W * s.ui);
         let x = self.rect.x + (self.rect.w - w) / 2.0;
         let (lo, hi) = (
             s.work.x.min(self.rect.x),
             (s.work.right() - w).max(self.rect.right() - w),
         );
-        let bh = BUBBLE_H * s.ui;
+        let y = (self.rect.y - bubble.max(BUBBLE_H) * s.ui)
+            .max(s.work.y.min(self.rect.y))
+            .round();
         Rect {
             x: x.min(hi).max(lo).round(),
-            y: (self.rect.y - bh).round(),
+            y,
             w: w.round(),
-            h: (self.rect.h + bh).round(),
+            h: (self.rect.bottom() - y).round(),
         }
+    }
+
+    /// 移到指定位置；x、y 是在可用範圍裡的比例（0～1）
+    pub fn place(&mut self, s: &Screen, x: f64, y: f64) {
+        let f = |v: f64| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                1.0
+            }
+        };
+        self.rect.x = s.work.x + f(x) * (s.work.w - self.rect.w);
+        self.rect.y = s.work.y + f(y) * (s.work.h - self.rect.h);
+        self.keep_inside(s);
+    }
+
+    /// `place` 的反向：現在在哪個比例
+    pub fn fraction(&self, s: &Screen) -> (f64, f64) {
+        let f = |v: f64, room: f64| if room > 0.0 { v / room } else { 0.0 };
+        (
+            f(self.rect.x - s.work.x, s.work.w - self.rect.w),
+            f(self.rect.y - s.work.y, s.work.h - self.rect.h),
+        )
     }
 }
 
@@ -177,7 +202,7 @@ mod tests {
                         p.resize(b, &s);
                         p.keep_inside(&s);
                         assert!(inside(&s, &p.rect), "{p:?}");
-                        assert!(inside(&s, &p.window(&s)), "{p:?}");
+                        assert!(inside(&s, &p.window(&s, 300.0)), "{p:?}");
                         p.snap_to_corner(&s);
                         assert!(inside(&s, &p.rect));
                         p.align_right(&s, BODY);
@@ -201,6 +226,18 @@ mod tests {
             let gap = s.work.right() - (p.rect.x + body * p.rect.w);
             assert!((gap - 70.32).abs() < 0.01, "{gap}");
             assert_eq!(p.rect.y, 500.0);
+        }
+    }
+
+    #[test]
+    fn place_and_fraction_agree() {
+        for s in screens() {
+            let mut p = Pet::new(0.0, 0.0, 200.0, &s);
+            p.place(&s, 0.25, 0.75);
+            let (x, y) = p.fraction(&s);
+            assert!((x - 0.25).abs() < 1e-9 && (y - 0.75).abs() < 1e-9);
+            p.place(&s, f64::NAN, 9.0);
+            assert!(inside(&s, &p.rect));
         }
     }
 

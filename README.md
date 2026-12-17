@@ -4,7 +4,7 @@
 
 # 悟空桌面寵物
 
-**住在你桌面右下角的小悟空。你用 Claude Code 工作時，他也跟著打電腦；做完了，他會跳起來慶祝。**
+**住在你桌面右下角的小悟空。你的 AI 在工作時，他也跟著打電腦；做完了，他會跳起來慶祝。**
 
 [![Release](https://img.shields.io/github/v/release/Timmy5818/goku-desktop-pet?label=下載)](https://github.com/Timmy5818/goku-desktop-pet/releases/latest)
 ![平台](https://img.shields.io/badge/平台-Windows%20x64%20%7C%20macOS%20Intel%20%7C%20macOS%20Apple%20晶片-blue)
@@ -12,7 +12,7 @@
 
 <img src="docs/working.webp" width="260" alt="工作中的悟空"> <img src="docs/happy.webp" width="260" alt="開心的悟空"> <img src="docs/sleeping.webp" width="260" alt="睡著的悟空">
 
-*A tiny, native desktop pet for Windows and macOS that reacts to Claude Code. Written in Rust. UI is in Traditional Chinese.*
+*A tiny, native desktop pet for Windows and macOS that reacts to Claude Code, Codex, GitHub Copilot and Google Antigravity. Written in Rust. Available in English, 日本語 and 繁體中文.*
 
 </div>
 
@@ -20,21 +20,24 @@
 
 - 🖥️ **Windows 和 macOS 都能用**，同一套 Rust 程式，不需要另外安裝任何東西
 - 🪶 **很省資源**：沒有內嵌瀏覽器，實測數字見[下面](#資源用量)
-- 🤖 **跟著 Claude Code 換動作**：工作中、完成、睡著
-- 💬 **點一下會說話**，日文附假名，加上中文翻譯
+- 🤖 **跟著 AI 換動作**：支援 Claude Code、Codex、GitHub Copilot、Google Antigravity，也能接自己的 AI API
+- 🧩 **可以換成自己的角色**：匯入動態 WebP、APNG、GIF，自己決定什麼時候出現
+- ⏰ **不用 AI 也能玩**：照排程、開啟某個程式、電腦沒人用時換動作
+- 💬 **點一下會說話**，台詞、字型、顏色都能改，日文可以標假名
+- 🌏 **三種介面語言**：繁體中文、日本語、English
 - 👆 **不擋路**：只有點在悟空身上才算點到，透明的地方會直接點到後面的視窗
 - 🎞️ **畫質無損**：動畫每一格都跟原始影片完全相同
 
 ## 下載與安裝
 
-到 **[Releases](https://github.com/Timmy5818/goku-desktop-pet/releases/latest)** 下載：
+目前最新版：**1.1.0**。點檔名就能下載，其他版本在 [Releases](https://github.com/Timmy5818/goku-desktop-pet/releases)。
 
 | 你的電腦 | 檔案 |
 |---|---|
-| Windows 10／11（64 位元） | `GokuPet-1.0.0-Windows-x64-Setup.exe`（安裝檔） |
-| Windows，不想安裝 | `GokuPet-1.0.0-Windows-x64-Portable.zip`（解壓縮就能用） |
-| Mac，Apple 晶片（M1 之後） | `GokuPet-1.0.0-macOS-AppleSilicon.dmg` |
-| Mac，Intel | `GokuPet-1.0.0-macOS-Intel.dmg` |
+| Windows 10／11（64 位元） | **[GokuPet-1.1.0-Windows-x64-Setup.exe](https://github.com/Timmy5818/goku-desktop-pet/releases/download/v1.1.0/GokuPet-1.1.0-Windows-x64-Setup.exe)**（安裝檔） |
+| Windows，不想安裝 | **[GokuPet-1.1.0-Windows-x64-Portable.zip](https://github.com/Timmy5818/goku-desktop-pet/releases/download/v1.1.0/GokuPet-1.1.0-Windows-x64-Portable.zip)**（解壓縮就能用，兩個檔案要放在一起） |
+| Mac，Apple 晶片（M1 之後） | **[GokuPet-1.1.0-macOS-AppleSilicon.dmg](https://github.com/Timmy5818/goku-desktop-pet/releases/download/v1.1.0/GokuPet-1.1.0-macOS-AppleSilicon.dmg)** |
+| Mac，Intel | **[GokuPet-1.1.0-macOS-Intel.dmg](https://github.com/Timmy5818/goku-desktop-pet/releases/download/v1.1.0/GokuPet-1.1.0-macOS-Intel.dmg)** |
 
 > Mac 不確定是哪一種？左上角蘋果選單 → 關於這台 Mac，看「晶片」或「處理器」。需要 macOS 11 以上。
 
@@ -72,34 +75,69 @@ xattr -dr com.apple.quarantine "/Applications/悟空桌面寵物.app"
 
 <img src="docs/windows-menu.png" width="420" alt="Windows 上的右鍵選單">
 
-| 選單 | 說明 |
-|---|---|
-| 顯示層級 | 最上層／一般視窗／貼在桌面上 |
-| 大小 | 140／200／280／360 |
-| 自動置右 | 不管換什麼動作，身體右邊都對齊同一條線 |
-| 回到右下角 | 找不到悟空時按這個 |
-| 手動指定狀態 | 固定播某一個動作，選「自動」恢復 |
-| 開機自動啟動 | 登入後自動出現 |
+其他設定都在選單的「**設定…**」裡。悟空已經在執行時再打開一次程式，也會開啟設定。
+
+## 設定
+
+| 一般 | 人物與狀態 |
+|:---:|:---:|
+| <img src="docs/settings-general.png" width="400" alt="一般設定"> | <img src="docs/settings-characters.png" width="400" alt="人物與狀態"> |
+| 開機啟動、介面縮放（75～200%）、語言、備份 | 設定檔、每個狀態用哪個角色、整套匯入匯出 |
+| **外觀與位置** | **AI 連動** |
+| <img src="docs/settings-position.png" width="400" alt="外觀與位置"> | <img src="docs/settings-ai.png" width="400" alt="AI 連動"> |
+| 直接拖曳縮圖上的人物；大小、透明度、層級、鎖定 | 總開關、要連動哪些工具 |
+| **顯示時機** | **台詞** |
+| <img src="docs/settings-when.png" width="400" alt="顯示時機"> | <img src="docs/settings-lines.png" width="400" alt="編輯台詞"> |
+| 排程、開啟程式、電腦沒人用、AI 的各種動作 | Markdown、假名、字型、大小、顏色 |
+
+Windows 上是同樣的畫面：
+
+<img src="docs/windows-settings.png" width="640" alt="Windows 上的設定視窗">
 
 ### 五種動作
 
 | 工作中 | 開心 | 睡著 | 等待 | 閒置 |
 |:---:|:---:|:---:|:---:|:---:|
 | <img src="docs/working.webp" width="150"> | <img src="docs/happy.webp" width="150"> | <img src="docs/sleeping.webp" width="150"> | <img src="docs/waiting.webp" width="150"> | <img src="docs/idle.webp" width="150"> |
-| Claude Code 正在跑 | 平常、剛做完 | 30 分鐘沒工作 | 手動指定 | 手動指定 |
+| AI 正在跑 | 平常、剛做完 | 30 分鐘沒用 AI，或 15 分鐘沒動電腦 | AI 等你回覆 | 手動指定 |
 
-## 連動 Claude Code
+這是預設值，全部可以在「顯示時機」修改，也能新增自己的狀態。
 
-在選單勾選「**連動 Claude Code（安裝通知）**」，重開 Claude Code 就會生效。
+## 連動 AI 工具
 
-它會在 `~/.claude/settings.json` 加上五個 [hooks](https://code.claude.com/docs/en/hooks)，在工作開始和結束時告訴悟空：
+在「設定 → AI 連動」打開要用的工具，再重新打開那個工具就會生效。
 
-- 只會寫下「工作中」這類一個單字，**不會讀取你的對話，也不會連上網路**
-- 原本的設定都會保留，修改前會備份成 `settings.json.goku-pet-backup`
-- 取消勾選就會移除。**刪除 macOS 版之前請先取消勾選**；Windows 解除安裝時會自動移除
-- 換了程式位置（例如從下載資料夾搬到應用程式），請取消再重新勾選
+| 工具 | 通知寫在哪裡 | 注意 |
+|---|---|---|
+| Claude Code | `~/.claude/settings.json` | |
+| Codex | `~/.codex/hooks.json` | 第一次要在 Codex 輸入 `/hooks` 按信任 |
+| GitHub Copilot | `~/.copilot/hooks/goku-pet.json` | 支援 Copilot CLI |
+| Google Antigravity | `~/.gemini/config/hooks.json` | App、IDE、指令版共用；沒有「等你回覆」的通知 |
 
-沒有用 Claude Code 也可以玩，悟空會自己開心、自己睡著。
+- 只會記下「思考中」「做完」這類一個單字，**不會讀取你的對話內容**
+- 原本的設定都保留，修改前會備份；格式看不懂時完全不動
+- 關掉就會移除。**刪除 macOS 版之前請先關掉 AI 連動**；Windows 解除安裝時會自動移除
+
+### 其他 AI 或自己的 API
+
+「自訂連動」有兩種方式：
+
+- **AI API 轉接**：把聊天軟體的 API 網址改成畫面上給的 `http://127.0.0.1:47821/…`，悟空就知道 AI 正在回覆。只在你的電腦裡轉送，不記錄內容和金鑰，也只接受本機連線。
+- **執行指令**：任何程式在開始和結束時各執行一行。
+
+## 換成自己的角色
+
+「設定 → 人物與狀態」可以換掉單一狀態，或用一個資料夾／ZIP 匯入整套。
+
+| 項目 | 可以接受 | 建議 |
+|---|---|---|
+| 格式 | 動態 WebP、APNG、GIF、靜態 PNG | 動態 WebP |
+| 背景 | 必須透明 | 透明 |
+| 尺寸 | 正方形，256～1024 | 800×800 |
+| 長度 | 1～8 秒，最多 120 格，每秒 8～30 格 | 3～4 秒，每秒 12～16 格 |
+| 檔案大小 | 30 MB 以內 | 約 10 MB |
+
+不符合會擋下來並說明怎麼改。匯入視窗裡有 AI 產生動畫的步驟、提示詞和範例檔。
 
 ## 實際畫面
 
@@ -111,16 +149,18 @@ xattr -dr com.apple.quarantine "/Applications/悟空桌面寵物.app"
 
 | | CPU（單一核心） | 記憶體 |
 |---|---|---|
-| Windows 11 | 約 0～1.2% | 私有 4～12 MB（含共用 24～39 MB） |
-| macOS（Intel） | 約 2～4% | 15～32 MB |
+| Windows 11 | 約 0.5～1.2% | 私有 5～10 MB |
+| macOS（Intel） | 約 2～6% | 15～30 MB |
 
-大小 140～360、畫面縮放 100% 時的實測。人物越大、螢幕縮放越高，用量會多一些。
+大小 200～360、畫面縮放 100% 時的實測。人物越大、螢幕縮放越高，用量會多一些。
+
+**設定視窗打開時**會另外用到系統的網頁元件：Windows 約 300 MB，macOS 約 75 MB。它是獨立的程序，關掉就全部歸還。
 
 省資源的方法：動畫先縮成要顯示的大小，壓縮後放在記憶體，播到哪一格才解開哪一格；視窗完全被蓋住時（macOS）不重畫。
 
 ## 自己編譯
 
-需要 [Rust](https://rustup.rs) 1.89 以上：
+需要 [Rust](https://rustup.rs) 1.92 以上：
 
 ```bash
 git clone https://github.com/Timmy5818/goku-desktop-pet.git
@@ -139,16 +179,19 @@ tools/package.sh     # 產出在 dist/
 <summary><b>程式架構</b></summary>
 
 ```
-src/main.rs        事件迴圈，把各部分接起來
-src/layout.rs      位置計算（自動置右、不超出螢幕）
-src/state.rs       狀態規則
-src/clip.rs        動畫解碼與暫存
-src/canvas.rs      畫人物、對話泡泡
-src/menu.rs        選單
-src/hooks.rs       Claude Code 連動
-src/platform/      Windows 與 macOS 各自的視窗處理
-assets/            動畫、字型、圖示（都會包進程式裡）
-tools/             做素材、打包
+src/main.rs             悟空本體：事件迴圈，把各部分接起來
+src/engine.rs           現在該顯示哪個狀態（純規則）
+src/sessions.rs         各個 AI 正在做什麼
+src/hooks.rs            在 AI 工具裡加上、移除通知
+src/relay.rs            AI API 轉接
+src/config.rs           設定檔與檢查
+src/library.rs          人物、整套匯入匯出、備份
+src/anim.rs  clip.rs    解開動畫、檢查規格、播放
+src/text.rs  canvas.rs  台詞排版、畫人物和泡泡
+src/layout.rs           位置計算（自動置右、不超出螢幕）
+src/settings_window.rs  設定視窗（獨立程序），畫面在 ui/
+src/platform/           Windows 與 macOS 各自的部分
+assets/  tools/         動畫與圖示；做素材、打包
 ```
 
 除了 `src/platform/`，兩個平台共用同一份程式。
@@ -159,12 +202,16 @@ tools/             做素材、打包
 
 **悟空不見了？** 系統圖示 → 回到右下角。還是看不到，把「顯示層級」改成「最上層」。
 
+**Windows 的設定視窗打不開？** 需要 Microsoft Edge WebView2，Windows 11 已內建；少數 Windows 10 要[自己安裝](https://go.microsoft.com/fwlink/p/?LinkId=2124703)。悟空本身不受影響。
+
 **設定存在哪裡？** Windows：`%APPDATA%\GokuPet`；macOS：`~/Library/Application Support/GokuPet`。
 
-**怎麼移除？** Windows：設定 → 應用程式 → 解除安裝。macOS：先取消勾選「連動 Claude Code」和「開機自動啟動」，再把程式丟到垃圾桶。
+**怎麼移除？** Windows：設定 → 應用程式 → 解除安裝。macOS：先在設定裡關掉「使用 AI 連動」和「開機自動啟動」，再把程式丟到垃圾桶。
 
 ## 聲明
 
 這是**非官方、非營利的粉絲作品**，與鳥山明、Bird Studio、集英社、東映動畫沒有任何關係，也沒有經過授權。《七龍珠》與孫悟空的權利屬於原權利人；角色動畫由 AI 產生。請勿用於商業用途。權利人若有疑慮，請開 [Issue](https://github.com/Timmy5818/goku-desktop-pet/issues)，會盡快處理。
 
-本專案也與 Anthropic 無關。對話泡泡的字型是 [Noto Sans](https://fonts.google.com/noto)，採用 [SIL Open Font License](assets/font/OFL.txt)。
+本專案也與 Anthropic、OpenAI、GitHub、Google 無關，各工具的名稱與標誌屬於各公司。
+
+使用的開源軟體與授權：[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md)。接下來的計畫：[docs/PLAN.md](docs/PLAN.md)。

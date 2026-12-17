@@ -1,7 +1,7 @@
 #!/bin/zsh
 # 在 Mac 上一次做出所有安裝檔 → dist/。第一次先跑 tools/setup-mac.sh。
 # 用法：package.sh [mac|win]（不給就全部）
-set -e
+set -e; setopt null_glob
 cd "$(dirname "$0")/.."; ROOT=$PWD; T=$ROOT/.tools
 export PATH=$T/bin:$T/venv/bin:$HOME/.cargo/bin:$PATH MACOSX_DEPLOYMENT_TARGET=11.0
 # 不要把本機的使用者路徑留在公開的程式裡
@@ -29,8 +29,11 @@ if [ "$1" != mac ]; then
   tools/make_res.sh
   cargo zigbuild --release --target x86_64-pc-windows-gnu
   E=$ROOT/target/x86_64-pc-windows-gnu/release/goku-pet.exe
-  NSISDIR=$T/nsis/share/nsis $T/nsis/bin/makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$V -DEXE=$E -DOUT=$ROOT/dist/$N-Windows-x64-Setup.exe packaging/windows.nsi
-  rm -f dist/$N-Windows-x64-Portable.zip; (cd ${E:h} && zip -q $ROOT/dist/$N-Windows-x64-Portable.zip goku-pet.exe)
+  # 設定視窗需要的小程式庫，要跟執行檔放在一起
+  L=$(ls -t target/x86_64-pc-windows-gnu/release/build/webview2-com-sys*/out/x64/WebView2Loader.dll target/x86_64-pc-windows-gnu/release/build/webview2-com-sys/*/out/x64/WebView2Loader.dll 2>/dev/null | head -1)
+  cp "$ROOT/$L" ${E:h}/WebView2Loader.dll
+  NSISDIR=$T/nsis/share/nsis $T/nsis/bin/makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$V -DEXE=$E -DDLL=${E:h}/WebView2Loader.dll -DOUT=$ROOT/dist/$N-Windows-x64-Setup.exe packaging/windows.nsi
+  rm -f dist/$N-Windows-x64-Portable.zip; (cd ${E:h} && zip -q $ROOT/dist/$N-Windows-x64-Portable.zip goku-pet.exe WebView2Loader.dll)
 fi
 (cd dist && shasum -a 256 $N-* > SHA256SUMS.txt)
 ls -lh dist

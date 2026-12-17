@@ -9,19 +9,22 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 
 | 檔案 | 負責什麼 |
 |---|---|
-| `src/main.rs` | 事件迴圈、滑鼠、把各部分接起來、命令列參數 |
-| `src/layout.rs` | 位置計算：自動置右、不超出螢幕、改大小。**純計算，有測試** |
-| `src/state.rs` | 狀態規則：工作中／開心／睡著 |
-| `src/clip.rs` | 解動畫、縮放、壓縮暫存、判斷滑鼠是否在身上 |
-| `src/canvas.rs` | 畫人物、對話泡泡、睡覺的 Z |
-| `src/lines.rs` | 台詞 |
-| `src/menu.rs` | 選單內容與動作 |
-| `src/settings_window.rs` | 設定、匯入、顯示時機、台詞視窗（畫面在 `ui/`） |
-| `src/wallpaper.rs` | 設定視窗縮圖用的桌布與螢幕資訊 |
-| `src/hooks.rs` | 修改 Claude Code 的 `settings.json` |
-| `src/platform/{mac,win}.rs` | 視窗、滑鼠位置、螢幕清單。兩邊的 `Surface` 函式必須一樣 |
+| `src/main.rs` | 悟空本體：事件迴圈、滑鼠、命令列參數 |
+| `src/engine.rs` | 現在該顯示哪個狀態。**純規則，有測試** |
+| `src/sessions.rs` | 各 AI、各對話的狀態小檔案；`--state` 指令 |
+| `src/hooks.rs` | 修改四個 AI 工具的設定檔 |
+| `src/relay.rs` | AI API 轉接（只限本機） |
+| `src/config.rs` | 設定的格式；讀進來一律先 `sanitize()` |
+| `src/library.rs` | 人物、整套匯入匯出、`.petbackup` |
+| `src/anim.rs`、`clip.rs` | 解碼與檢查動畫；縮放、壓縮暫存、播放 |
+| `src/text.rs`、`canvas.rs` | 台詞排版（Markdown、假名）；畫人物與泡泡 |
+| `src/layout.rs` | 位置計算。**純計算，有測試** |
+| `src/link.rs` | 悟空 ↔ 設定視窗的訊息（一行一個 JSON） |
+| `src/settings_window.rs` | 設定視窗，是**另一個程序**；畫面在 `ui/` |
+| `src/wallpaper.rs`、`update.rs`、`i18n.rs`、`menu.rs` | 桌布縮圖、檢查更新、選單翻譯、選單 |
+| `src/platform/{mac,win}.rs` | 視窗、滑鼠、螢幕、執行中的程式。兩邊的函式必須一樣 |
 
-新功能的規劃在 `docs/PLAN.md`，動工前先看，做完要更新狀態。`ui/settings.html` 是設定視窗的外觀，資料目前是假的。
+新功能的規劃在 `docs/PLAN.md`，動工前先看，做完要更新狀態。
 
 ## 不能改壞的規則
 
@@ -31,7 +34,10 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 4. **透明處和影子要能點穿**。身體的判斷是透明度 > 200（`BODY_ALPHA`）；影子最深約 158。加深影子時要一起確認。
 5. **不能弄壞使用者的 `~/.claude/settings.json`。** 讀不懂就停手；只動自己的項目；寫入前備份。
 6. **不要把個人資料放進來**：IP、電腦名稱、使用者路徑、信箱。這是公開的儲存庫。
-7. 自動狀態只有三種：工作中、開心、睡著。「等待」「閒置」只能手動指定。
+7. **通知不能妨礙 AI 工具。** Copilot 的 `preToolUse` 在指令失敗時會**拒絕使用工具**，所以絕對不能用；Antigravity 一定要回 `{}`，不能回 `allow`（會略過權限確認）。
+8. **設定只有悟空在存檔。** 設定視窗送整份設定過來；位置（`origin`）例外，永遠以悟空手上的為準。
+9. 匯入的檔案、備份、設定檔都當成不可信：先檢查尺寸再解碼、ZIP 防路徑跳脫、有一個不合格就整套不匯入。備份匯入後 AI 連動一律是關的。
+10. 設定視窗關掉後不能留下任何程序。
 
 ## 踩過的坑
 
@@ -51,6 +57,7 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 - 子視窗要擋住後面：Windows 用 `EnableWindow`，macOS 靠掛成子視窗＋網頁的 `inert`＋把焦點彈回去。關閉時**先解鎖主視窗再關子視窗**，順序反了 Windows 會把焦點交給別的程式。
 - 視窗之間傳資料走 IPC（`child:` → `onChild`），內容一律先網址編碼，並通過 `safe()` 檢查才放進程式碼。
 - macOS 的桌布要「拍桌布那一層」（`wallpaper.rs`）。讀檔案路徑不可靠：輪播桌布只會拿到資料夾。不需要螢幕錄製權限。
+- 頁面載入途中送過去的消息會遺失，所以每頁最後都要送 `ready`，收到後再送一次狀態。
 - macOS 的紅黃綠按鈕位置是自己移的，系統改大小、切換焦點時會重排，要再呼叫 `place_traffic_lights`。
 - 設定畫面的圖用 `tools/make_ui_images.py` 產生的小圖，不要直接放 `assets/clips` 的無損原檔，會很卡。
 
@@ -61,19 +68,24 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 
 ## 常做的事
 
-**改台詞**：改 `src/lines.rs` → `tools/make_font.py <NotoSansJP[wght].ttf> <NotoSansTC[wght].ttf>` → `cargo test`。每句固定兩行：第一行日文、第二行中文，各用各的字型（繁中字型沒有「戦」這類日文漢字）。字型只包含用到的字，漏做這步新字會空白；測試會擋，也會擋太長的台詞。
+**改內建台詞**：改 `config.rs` 的 `Profile::default()` → `tools/make_font.py <NotoSansJP[wght].ttf> <NotoSansTC[wght].ttf>` → `cargo test`。內嵌的字型只是系統缺字時的備用。
 
 **換動畫**：準備 800×800、透明背景、頭尾相接的 `goku-<狀態>.mov` → `tools/make_clips.py <資料夾>`（無損壓縮，一支約 5 分鐘）→ 圖示要更新就跑 `tools/make_icon.py` → `cargo test`。
 速度寫在 `make_clips.py` 的 `FPS`。五支動畫要同一套衣服、腳踩同一條線（底部往上 42 px）。
 
+**改設定視窗的文字**：畫面寫中文原文，翻譯放 `ui/i18n.js`（有數字或名稱的放 `RULES`）。日文、英文都要補；漏掉的會記在 `window.MISS`。使用者自己取的名字要包 `data-raw`，不然會被翻譯，也一定要 `esc()`。
+`ui/lines.html` 的 Markdown 規則要和 `src/text.rs` 一致。
+
+**單獨開設定視窗**（不用悟空，直接讀寫設定檔）：`goku-pet --settings-alone [lines:狀態|when:狀態|import:pack|transfer:export]`
+
 **看畫面**：
 ```bash
-cargo run --release -- --snapshot out.webp happy 17 280 說話   # 檔名 狀態 第幾格 大小 [有這個就顯示泡泡]
+cargo run --release -- --snapshot out.webp happy 17 280 '{悟空|ごくう}！'   # 檔名 狀態 第幾格 大小 [台詞]
 ```
 
 **不影響自己設定的測試**：設 `GOKU_PET_DIR=<暫存資料夾>` 再執行，設定、狀態檔、防重複開啟的鎖都會改放那裡。
-測連動時用假的家目錄，不要動到真的設定：`HOME=<暫存資料夾> goku-pet --install-hooks`（移除用 `--remove-hooks`；Windows 不吃 `HOME`，請靠單元測試）。
-模擬 Claude Code：`goku-pet --claude-state working`，結束用 `happy`。
+測連動時用假的家目錄，不要動到真的設定：`HOME=<暫存資料夾> goku-pet`（Windows 不吃 `HOME`，請靠單元測試）。`--remove-hooks` 會移除全部通知。
+模擬 AI：`echo '{"session_id":"x"}' | goku-pet --state think --from claude`（`think`、`tool`、`ask`、`done`、`end`）。
 
 **實機測試 Windows**：從 SSH 開的程式看不到桌面，要用工作排程（`schtasks /IT`）在登入中的桌面執行測試腳本，才能截圖和模擬滑鼠。測完刪掉排程與暫存檔。
 
@@ -87,7 +99,9 @@ gh release create v<版本> dist/GokuPet-<版本>-* dist/SHA256SUMS.txt
 ```
 
 發布前確認：
-- [ ] `Cargo.toml` 版本改了，README 的下載檔名也對
+- [ ] `Cargo.toml` 版本改了，README 的版本與下載連結也對
+- [ ] 有加減套件就重跑 `tools/licenses.py`
+- [ ] Windows 的安裝檔與免安裝版都有 `WebView2Loader.dll`
 - [ ] `cargo test`、`cargo clippy` 都過
 - [ ] **Windows 和 macOS 都真的打開看過**，不是只有編譯成功
 - [ ] 五種狀態、四種大小、自動置右、拖曳、右鍵選單

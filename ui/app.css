@@ -95,3 +95,10 @@ html.blocked::after{content:"";position:fixed;inset:0;z-index:99;background:ligh
 .tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}.tags span{display:inline-flex;align-items:center;gap:3px;background:var(--btn);border-radius:99px;padding:2px 4px 2px 10px;font-size:12px}.tags button{border:0;background:none;color:var(--dim);width:20px;height:20px;padding:0}
 input[type=time]{height:27px;border:1px solid var(--edge);border-radius:7px;background:var(--field);padding:0 7px}select{max-width:230px}
 .drop.over{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 8%,var(--card))}
+.bad{color:var(--bad)}.btn.bad{background:var(--bad);color:light-dark(#fff,#1d1d1f)}.btn:disabled{opacity:.45}.gl input:disabled{cursor:default}
+[data-sep]::before{content:"、"}:lang(en) [data-sep]::before{content:", "}[data-colon]::before{content:"："}:lang(en) [data-colon]::before{content:": "}
+.chars button>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chars button{min-width:0}.chars img{object-fit:contain;width:70px}.stage img{height:206px;object-fit:contain}
+#prof{max-width:170px}#packres:empty,.res:empty{display:none}#packres{padding:0 12px 10px;margin-top:0}[hidden]{display:none!important}
+.r{flex-wrap:wrap}.r>.g{flex:1 1 130px}.lang>.g{flex-basis:0}
+#chdel:empty,#del:empty{display:none}
+body:lang(ja),:lang(ja) body{font-family:-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif}:lang(en) body{font-family:-apple-system,"Segoe UI Variable Text","Segoe UI",sans-serif}

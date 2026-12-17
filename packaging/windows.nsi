@@ -11,17 +11,23 @@ SetCompressor /SOLID lzma
 !define MUI_UNICON "..\assets\icon.ico"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GokuPet"
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey /LANG=1028 "ProductName" "Goku Desktop Pet"
-VIAddVersionKey /LANG=1028 "FileDescription" "悟空桌面寵物 安裝程式"
-VIAddVersionKey /LANG=1028 "FileVersion" "${VERSION}"
-VIAddVersionKey /LANG=1028 "LegalCopyright" ""
+VIAddVersionKey /LANG=1033 "ProductName" "Goku Desktop Pet"
+VIAddVersionKey /LANG=1033 "FileDescription" "悟空桌面寵物 安裝程式"
+VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "LegalCopyright" ""
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\goku-pet.exe"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
+; 第一個是預設語言；系統是繁中或日文時會自動換
+!insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "TradChinese"
+!insertmacro MUI_LANGUAGE "Japanese"
+LangString KEEP ${LANG_ENGLISH} "Also delete your settings and imported characters?$\nChoose No to keep them for a future install."
+LangString KEEP ${LANG_TRADCHINESE} "要一起刪除設定和匯入的人物嗎？$\n選「否」的話，以後重新安裝可以繼續使用。"
+LangString KEEP ${LANG_JAPANESE} "設定と読み込んだキャラクターも削除しますか？$\n「いいえ」を選ぶと、次にインストールしたときも使えます。"
 
 !macro StopApp
   nsExec::Exec 'taskkill /F /IM goku-pet.exe'
@@ -33,6 +39,8 @@ Section
   !insertmacro StopApp
   SetOutPath "$INSTDIR"
   File "/oname=goku-pet.exe" "${EXE}"
+  File "/oname=WebView2Loader.dll" "${DLL}"
+  File "/oname=LICENSES.txt" "..\docs\THIRD_PARTY.md"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\悟空桌面寵物.lnk" "$INSTDIR\goku-pet.exe"
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "悟空桌面寵物"
@@ -53,10 +61,13 @@ Section "Uninstall"
   DeleteRegKey HKCU "${UNKEY}"
   Delete "$SMPROGRAMS\悟空桌面寵物.lnk"
   Delete "$INSTDIR\goku-pet.exe"
+  Delete "$INSTDIR\WebView2Loader.dll"
+  Delete "$INSTDIR\LICENSES.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
-  Delete "$APPDATA\GokuPet\settings.json"
-  Delete "$APPDATA\GokuPet\state"
-  Delete "$APPDATA\GokuPet\lock"
-  RMDir "$APPDATA\GokuPet"
+  ; 匯入的人物和設定要不要留，讓使用者決定；靜音解除安裝時留著
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(KEEP)" /SD IDNO IDNO keep
+    RMDir /r "$APPDATA\GokuPet"
+  keep:
+  RMDir /r "$APPDATA\GokuPet\webview"
 SectionEnd

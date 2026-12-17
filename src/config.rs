@@ -1,0 +1,521 @@
+//! 全部設定。桌面上的寵物負責存檔；設定視窗只送修改過來。
+//! 檔案可能是舊版、壞掉或來自別人的備份，所以讀進來一律先 `sanitize`。
+
+use serde::{Deserialize, Serialize};
+use std::{collections::HashSet, fs, path::PathBuf};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Top,
+    Normal,
+    Bottom,
+}
+
+impl Level {
+    pub const ALL: [Level; 3] = [Level::Top, Level::Normal, Level::Bottom];
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Trigger {
+    Think,
+    Tool,
+    Ask,
+    Done,
+    Idle,
+    App,
+    Time,
+    Away,
+    Free,
+}
+
+impl Trigger {
+    /// 可以用在好幾個狀態（各自設定內容）
+    fn shared(self) -> bool {
+        matches!(self, Trigger::App | Trigger::Time)
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct AppRef {
+    /// macOS 是 bundle id，Windows 是執行檔名稱
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Slot {
+    /// 0 每天、1 平日、2 週末
+    pub days: u8,
+    /// 從午夜起算的分鐘；from >= to 代表跨到隔天
+    pub from: u16,
+    pub to: u16,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Line {
+    pub text: String,
+    pub font: String,
+    pub size: u8,
+    pub color: String,
+}
+
+impl Default for Line {
+    fn default() -> Self {
+        Line {
+            text: String::new(),
+            font: String::new(),
+            size: 13,
+            color: "#1a1a1a".into(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StateCfg {
+    pub key: String,
+    /// 內建狀態留空，名稱跟著介面語言
+    pub name: String,
+    pub character: String,
+    pub when: Vec<Trigger>,
+    pub apps: Vec<AppRef>,
+    pub times: Vec<Slot>,
+    pub lines: Vec<Line>,
+}
+
+impl Default for StateCfg {
+    fn default() -> Self {
+        StateCfg {
+            key: String::new(),
+            name: String::new(),
+            character: GOKU.into(),
+            when: vec![],
+            apps: vec![],
+            times: vec![],
+            lines: vec![],
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    pub name: String,
+    /// 多久沒動電腦（分）、多久沒用 AI（分）、做完後顯示多久（秒）
+    pub away: u16,
+    pub idle: u16,
+    pub done: u16,
+    /// 程式要在最前面才算
+    pub front: bool,
+    pub states: Vec<StateCfg>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tools {
+    pub claude: bool,
+    pub codex: bool,
+    pub copilot: bool,
+    pub antigravity: bool,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Custom {
+    pub id: u32,
+    pub name: String,
+    pub on: bool,
+    /// true = API 轉接，false = 執行指令
+    pub relay: bool,
+    pub url: String,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub version: u8,
+    pub height: u32,
+    pub opacity: u8,
+    pub level: Level,
+    pub auto_right: bool,
+    pub locked: bool,
+    pub click_through: bool,
+    pub talk: bool,
+    pub kana: bool,
+    /// sys、zh、ja、en
+    pub lang: String,
+    /// 設定視窗的縮放（%）
+    pub scale: u16,
+    pub check_updates: bool,
+    /// 人物方框的左上角（螢幕座標）
+    pub origin: Option<(f64, f64)>,
+    pub ai_on: bool,
+    pub tools: Tools,
+    pub custom: Vec<Custom>,
+    pub next_id: u32,
+    pub profile: String,
+    pub profiles: Vec<Profile>,
+}
+
+pub const GOKU: &str = "goku";
+pub const BUILTIN_STATES: [&str; 5] = ["working", "happy", "sleeping", "waiting", "idle"];
+pub const MAX_CHARS: usize = 120;
+const MAX_STATES: usize = 60;
+const MAX_LINES: usize = 60;
+const VERSION: u8 = 2;
+
+impl Default for Profile {
+    fn default() -> Self {
+        use Trigger::*;
+        let st = |key: &str, when: &[Trigger], lines: &[&str]| StateCfg {
+            key: key.into(),
+            when: when.to_vec(),
+            lines: lines
+                .iter()
+                .map(|t| Line {
+                    text: (*t).into(),
+                    ..Line::default()
+                })
+                .collect(),
+            ..StateCfg::default()
+        };
+        Profile {
+            name: "預設".into(),
+            away: 15,
+            idle: 30,
+            done: 8,
+            front: false,
+            states: vec![
+                st(
+                    "working",
+                    &[Think, Tool],
+                    &[
+                        "オラ、わくわくしてきたぞ！\n我開始興奮起來了！",
+                        "いまから{本気|ほんき}{出|だ}すぞ！\n現在要拿出真本事了！",
+                    ],
+                ),
+                st(
+                    "happy",
+                    &[Done, Free],
+                    &[
+                        "やったー！\n成功啦！",
+                        "さすがだな！\n真有你的！",
+                        "おっす！オラ{悟空|ごくう}！\n嘿！我是悟空！",
+                        "もっと{強|つよ}いやつと{戦|たたか}いてえ！\n好想跟更強的傢伙打一場！",
+                    ],
+                ),
+                st("sleeping", &[Idle, Away], &["むにゃむにゃ…\n呼嚕呼嚕…"]),
+                st("waiting", &[Ask], &["どうする？\n換你決定囉！"]),
+                st(
+                    "idle",
+                    &[],
+                    &[
+                        "{腹|はら}へったなあ…\n肚子餓了啊…",
+                        "そろそろ{寝|ね}たほうがいいぞ\n差不多該去睡了喔",
+                    ],
+                ),
+            ],
+        }
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            version: VERSION,
+            height: 280,
+            opacity: 100,
+            level: Level::Top,
+            auto_right: true,
+            locked: false,
+            click_through: false,
+            talk: true,
+            kana: true,
+            lang: "sys".into(),
+            scale: 100,
+            check_updates: false,
+            origin: None,
+            ai_on: true,
+            tools: Tools::default(),
+            custom: vec![],
+            next_id: 1,
+            profile: "預設".into(),
+            profiles: vec![Profile::default()],
+        }
+    }
+}
+
+/// 設定資料夾；測試時可用 GOKU_PET_DIR 換地方
+pub fn dir() -> PathBuf {
+    std::env::var_os("GOKU_PET_DIR").map_or_else(
+        || {
+            dirs::config_dir()
+                .unwrap_or_else(std::env::temp_dir)
+                .join("GokuPet")
+        },
+        PathBuf::from,
+    )
+}
+
+/// 只留英數與 - _，可以安全放進檔名與網址
+pub fn is_key(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn clip_text(s: &mut String, max: usize) {
+    s.retain(|c| c == '\n' || !c.is_control());
+    if s.chars().count() > max {
+        *s = s.chars().take(max).collect();
+    }
+}
+
+fn one_line(s: &mut String, max: usize) {
+    s.retain(|c| !c.is_control());
+    clip_text(s, max);
+    *s = s.trim().to_owned();
+}
+
+fn is_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl Profile {
+    fn sanitize(&mut self) {
+        one_line(&mut self.name, 30);
+        if self.name.is_empty() {
+            self.name = "設定檔".into();
+        }
+        self.away = self.away.clamp(1, 999);
+        self.idle = self.idle.clamp(1, 999);
+        self.done = self.done.clamp(1, 999);
+        let mut keys = HashSet::new();
+        self.states
+            .retain(|s| is_key(&s.key) && keys.insert(s.key.clone()));
+        for (i, key) in BUILTIN_STATES.into_iter().enumerate() {
+            if !keys.contains(key) {
+                let at = i.min(self.states.len());
+                self.states.insert(
+                    at,
+                    StateCfg {
+                        key: key.into(),
+                        ..StateCfg::default()
+                    },
+                );
+            }
+        }
+        let mut n = 0;
+        self.states.retain(|s| {
+            BUILTIN_STATES.contains(&s.key.as_str()) || {
+                n += 1;
+                n <= MAX_STATES
+            }
+        });
+        let (mut used, mut apps) = (HashSet::new(), HashSet::new());
+        for s in &mut self.states {
+            one_line(&mut s.name, 20);
+            if s.name.is_empty() && !BUILTIN_STATES.contains(&s.key.as_str()) {
+                s.name = s.key.clone();
+            }
+            if !is_key(&s.character) {
+                s.character = GOKU.into();
+            }
+            let mut own = HashSet::new();
+            // 一個時機只能屬於一個狀態
+            s.when
+                .retain(|t| own.insert(*t) && (t.shared() || used.insert(*t)));
+            s.apps.truncate(30);
+            for a in &mut s.apps {
+                one_line(&mut a.id, 200);
+                one_line(&mut a.name, 80);
+            }
+            let on = s.when.contains(&Trigger::App);
+            s.apps
+                .retain(|a| !a.id.is_empty() && (!on || apps.insert(a.id.clone())));
+            s.times.truncate(20);
+            for t in &mut s.times {
+                t.days = t.days.min(2);
+                t.from = t.from.min(1439);
+                t.to = t.to.min(1439);
+            }
+            s.lines.truncate(MAX_LINES);
+            for l in &mut s.lines {
+                clip_text(&mut l.text, 1000);
+                one_line(&mut l.font, 40);
+                l.size = l.size.clamp(10, 28);
+                if !is_color(&l.color) {
+                    l.color = Line::default().color;
+                }
+            }
+        }
+    }
+
+    pub fn state(&self, key: &str) -> Option<&StateCfg> {
+        self.states.iter().find(|s| s.key == key)
+    }
+}
+
+impl Config {
+    pub fn sanitize(&mut self) {
+        self.version = VERSION;
+        self.height = self.height.clamp(80, 600);
+        self.opacity = self.opacity.clamp(20, 100);
+        self.scale = self.scale.clamp(75, 200);
+        if !["sys", "zh", "ja", "en"].contains(&self.lang.as_str()) {
+            self.lang = "sys".into();
+        }
+        if self
+            .origin
+            .is_some_and(|(x, y)| !x.is_finite() || !y.is_finite())
+        {
+            self.origin = None;
+        }
+        self.custom.truncate(20);
+        let mut ids = HashSet::new();
+        self.custom.retain(|c| c.id > 0 && ids.insert(c.id));
+        for c in &mut self.custom {
+            one_line(&mut c.name, 40);
+            one_line(&mut c.url, 300);
+        }
+        // 編號不重複使用，舊的轉接網址才不會指到別的連動
+        self.next_id = self.next_id.max(ids.iter().max().map_or(1, |m| m + 1));
+        self.profiles.truncate(30);
+        if self.profiles.is_empty() {
+            self.profiles.push(Profile::default());
+        }
+        let mut names = HashSet::new();
+        for p in &mut self.profiles {
+            p.sanitize();
+            p.name = unique(&p.name, |n| names.contains(n));
+            names.insert(p.name.clone());
+        }
+        if !names.contains(&self.profile) {
+            self.profile = self.profiles[0].name.clone();
+        }
+    }
+
+    pub fn active(&self) -> &Profile {
+        self.profiles
+            .iter()
+            .find(|p| p.name == self.profile)
+            .unwrap_or(&self.profiles[0])
+    }
+
+    fn path() -> PathBuf {
+        dir().join("settings.json")
+    }
+
+    /// 第二個值：是不是從 1.0 升級上來的（要檢查舊的 Claude Code 連動）
+    pub fn load() -> (Self, bool) {
+        let Ok(bytes) = fs::read(Self::path()) else {
+            return (Self::default(), false);
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            // 壞掉的檔案留一份，不要默默蓋掉
+            let _ = fs::copy(Self::path(), dir().join("settings.broken.json"));
+            return (Self::default(), false);
+        };
+        let old = v.get("version").is_none();
+        let follow = v
+            .get("follow_claude")
+            .and_then(|f| f.as_bool())
+            .unwrap_or(true);
+        let mut c = serde_json::from_value::<Config>(v).unwrap_or_else(|_| {
+            let _ = fs::copy(Self::path(), dir().join("settings.broken.json"));
+            Config::default()
+        });
+        if old {
+            c.lang = "zh".into(); // 1.0 只有中文，升級後不要突然變成別的語言
+            c.ai_on = follow;
+        }
+        c.sanitize();
+        (c, old)
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        fs::create_dir_all(dir())?;
+        // 先寫到旁邊再換過去，寫到一半當掉也不會弄壞原檔
+        let tmp = dir().join("settings.json.tmp");
+        fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        fs::rename(tmp, Self::path())
+    }
+}
+
+/// 名稱重複就在後面加數字
+pub fn unique(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(name) {
+        return name.to_owned();
+    }
+    (2..)
+        .map(|i| format!("{name} {i}"))
+        .find(|n| !taken(n))
+        .expect("數字用不完")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upgrades_old_settings() {
+        let v = r#"{"height":360,"auto_right":true,"level":"bottom","follow_claude":true,
+            "talk":true,"origin":[10,20],"state_file":null}"#;
+        let mut c: Config = serde_json::from_str(v).unwrap();
+        c.sanitize();
+        assert_eq!(
+            (c.height, c.level, c.origin),
+            (360, Level::Bottom, Some((10.0, 20.0)))
+        );
+        assert_eq!(c.active().states.len(), 5);
+    }
+
+    #[test]
+    fn default_is_already_clean() {
+        let mut c = Config::default();
+        c.sanitize();
+        assert_eq!(c, Config::default());
+    }
+
+    #[test]
+    fn repairs_hostile_input() {
+        let mut c = Config::default();
+        c.height = 99999;
+        c.profile = "沒有這個".into();
+        let p = &mut c.profiles[0];
+        p.states[1].when.push(Trigger::Think); // 已經給 working
+        p.states[2].character = "../../etc".into();
+        p.states.push(StateCfg {
+            key: "../x".into(),
+            ..Default::default()
+        });
+        p.states[0].lines[0].color = "red;}".into();
+        p.states[0].lines[0].size = 200;
+        let copy = c.profiles[0].clone();
+        c.profiles.push(copy);
+        c.custom = vec![Custom {
+            id: 7,
+            name: "a\nb".into(),
+            on: true,
+            relay: true,
+            url: "x".into(),
+        }];
+        c.sanitize();
+        assert_eq!((c.height, c.profile.as_str(), c.next_id), (600, "預設", 8));
+        assert_eq!(c.profiles[1].name, "預設 2");
+        let p = &c.profiles[0];
+        assert!(!p.states[1].when.contains(&Trigger::Think));
+        assert_eq!(p.states[2].character, GOKU);
+        assert!(p.states.iter().all(|s| is_key(&s.key)));
+        assert_eq!(
+            (
+                p.states[0].lines[0].color.as_str(),
+                p.states[0].lines[0].size
+            ),
+            ("#1a1a1a", 28)
+        );
+        assert_eq!(c.custom[0].name, "ab");
+    }
+}

@@ -1,114 +1,155 @@
-//! 選單：圖示列和右鍵共用同一份。
+//! 選單：圖示列和右鍵共用同一份。設定檔或語言一變就重新建立。
 
 use crate::{
-    settings::{Level, SIZES, Settings},
-    state::State,
+    config::{Config, Level},
+    i18n::Lang,
 };
 use tray_icon::menu::{
     CheckMenuItem, IsMenuItem, Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu,
 };
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum Action {
     Level(Level),
     Size(u32),
     AutoRight,
     Corner,
     Follow,
-    Hooks,
-    Force(Option<State>),
+    Claude,
+    Force(Option<String>),
     Talk,
     Autostart,
+    Settings,
+    Update,
     Quit,
 }
 
 /// 畫選單時需要知道的目前狀況
 pub struct View<'a> {
-    pub settings: &'a Settings,
-    pub state: State,
-    pub forced: Option<State>,
-    pub hooks: bool,
+    pub config: &'a Config,
+    /// 目前人物的名字
+    pub who: &'a str,
+    pub state: &'a str,
+    pub forced: Option<&'a str>,
     pub autostart: bool,
 }
 
 impl View<'_> {
-    fn checked(&self, a: Action) -> bool {
-        let s = self.settings;
+    fn checked(&self, a: &Action) -> bool {
+        let c = self.config;
         match a {
-            Action::Level(l) => s.level == l,
-            Action::Size(h) => s.height == h,
-            Action::AutoRight => s.auto_right,
-            Action::Follow => s.follow_claude,
-            Action::Hooks => self.hooks,
-            Action::Force(f) => self.forced == f,
-            Action::Talk => s.talk,
+            Action::Level(l) => c.level == *l,
+            Action::Size(h) => c.height == *h,
+            Action::AutoRight => c.auto_right,
+            Action::Follow => c.ai_on,
+            Action::Claude => c.ai_on && c.tools.claude,
+            Action::Force(f) => self.forced == f.as_deref(),
+            Action::Talk => c.talk,
             Action::Autostart => self.autostart,
-            Action::Corner | Action::Quit => false,
+            Action::Corner | Action::Settings | Action::Update | Action::Quit => false,
         }
     }
 }
 
+pub fn state_name(c: &Config, lang: Lang, key: &str) -> String {
+    let own = c
+        .active()
+        .state(key)
+        .map(|s| s.name.clone())
+        .filter(|n| !n.is_empty());
+    own.or_else(|| lang.state(key).map(str::to_owned))
+        .unwrap_or_else(|| key.to_owned())
+}
+
 pub struct AppMenu {
     pub menu: Menu,
+    lang: Lang,
     head: MenuItem,
     checks: Vec<(CheckMenuItem, Action)>,
     plain: Vec<(MenuId, Action)>,
 }
 
 impl AppMenu {
-    pub fn new() -> Self {
+    pub fn new(c: &Config, lang: Lang, update: Option<&str>) -> Self {
         let mut m = AppMenu {
             menu: Menu::new(),
-            head: MenuItem::new("悟空", false, None),
+            lang,
+            head: MenuItem::new("", false, None),
             checks: vec![],
             plain: vec![],
         };
+        let t = |s| lang.t(s);
+        let levels = [
+            "最上層（蓋住所有視窗）",
+            "一般視窗（會被蓋住）",
+            "最底層（貼在桌面上）",
+        ];
         let level = m.submenu(
-            "顯示層級",
-            Level::ALL.map(|l| (l.label(), Action::Level(l))),
+            t("顯示層級"),
+            levels
+                .into_iter()
+                .zip(Level::ALL)
+                .map(|(n, l)| (t(n).to_owned(), Action::Level(l))),
         );
-        let size = m.submenu("大小", SIZES.map(|(t, h)| (t, Action::Size(h))));
-        let mut states = vec![("自動", Action::Force(None))];
-        states.extend(State::ALL.map(|s| (s.label(), Action::Force(Some(s)))));
-        let force = m.submenu("手動指定狀態", states);
-        let right = m.check("自動置右", Action::AutoRight);
-        let corner = m.item("回到右下角", Action::Corner);
-        let follow = m.check("跟著 Claude Code 自動切換狀態", Action::Follow);
-        let hooks = m.check("連動 Claude Code（安裝通知）", Action::Hooks);
-        let talk = m.check("點一下會說話", Action::Talk);
-        let auto = m.check("開機自動啟動", Action::Autostart);
-        let version = MenuItem::new(concat!("版本 ", env!("CARGO_PKG_VERSION")), false, None);
-        let quit = m.item("結束", Action::Quit);
+        let sizes = [("小", 140), ("中", 200), ("大", 280), ("特大", 360)];
+        let size = m.submenu(
+            t("大小"),
+            sizes.map(|(n, h)| (format!("{} ({h})", t(n)), Action::Size(h))),
+        );
+        let mut states = vec![(t("自動").to_owned(), Action::Force(None))];
+        states.extend(c.active().states.iter().map(|s| {
+            (
+                state_name(c, lang, &s.key),
+                Action::Force(Some(s.key.clone())),
+            )
+        }));
+        let force = m.submenu(t("手動指定狀態"), states);
+        let right = m.check(t("自動置右"), Action::AutoRight);
+        let corner = m.item(t("回到右下角"), Action::Corner);
+        let follow = m.check(t("跟著 Claude Code 自動切換狀態"), Action::Follow);
+        let claude = m.check(t("連動 Claude Code（安裝通知）"), Action::Claude);
+        let talk = m.check(t("點一下會說話"), Action::Talk);
+        let auto = m.check(t("開機自動啟動"), Action::Autostart);
+        let settings = m.item(t("設定…"), Action::Settings);
+        let version = match update {
+            Some(v) => m.item(&format!("{} {v}…", t("有新版本")), Action::Update),
+            None => MenuItem::new(
+                format!("{} {}", t("版本"), env!("CARGO_PKG_VERSION")),
+                false,
+                None,
+            ),
+        };
+        let quit = m.item(t("結束"), Action::Quit);
         let line = PredefinedMenuItem::separator;
-        let (a, b, c) = (line(), line(), line());
-        let items: [&dyn IsMenuItem; 15] = [
-            &m.head, &a, &level, &size, &right, &corner, &b, &follow, &hooks, &force, &talk, &auto,
-            &c, &version, &quit,
+        let (a, b, d) = (line(), line(), line());
+        let items: [&dyn IsMenuItem; 16] = [
+            &m.head, &a, &level, &size, &right, &corner, &b, &follow, &claude, &force, &talk,
+            &auto, &d, &settings, &version, &quit,
         ];
         m.menu.append_items(&items).expect("建立選單失敗");
         m
     }
 
     fn check(&mut self, title: &str, a: Action) -> CheckMenuItem {
-        let it = CheckMenuItem::new(title, true, false, None);
+        let it = CheckMenuItem::new(escape(title), true, false, None);
         self.checks.push((it.clone(), a));
         it
     }
 
     fn item(&mut self, title: &str, a: Action) -> MenuItem {
-        let it = MenuItem::new(title, true, None);
+        let it = MenuItem::new(escape(title), true, None);
         self.plain.push((it.id().clone(), a));
         it
     }
 
-    fn submenu<'t>(
+    fn submenu(
         &mut self,
         title: &str,
-        items: impl IntoIterator<Item = (&'t str, Action)>,
+        items: impl IntoIterator<Item = (String, Action)>,
     ) -> Submenu {
-        let sub = Submenu::new(title, true);
+        let sub = Submenu::new(escape(title), true);
         for (t, a) in items {
-            sub.append(&self.check(t, a)).expect("建立選單失敗");
+            sub.append(&self.check(&t, a)).expect("建立選單失敗");
         }
         sub
     }
@@ -119,20 +160,26 @@ impl AppMenu {
         checks
             .find(|(i, _)| *i == id)
             .or_else(|| plain.find(|(i, _)| *i == id))
-            .map(|(_, a)| *a)
+            .map(|(_, a)| a.clone())
     }
 
     /// 讓打勾與標題跟實際設定一致（系統點擊時會自己翻轉打勾，所以每次都要重設）
     pub fn sync(&self, v: &View) {
         let pin = if v.forced.is_some() {
-            "（手動）"
+            self.lang.t("（手動）")
         } else {
             ""
         };
+        let name = state_name(v.config, self.lang, v.state);
         self.head
-            .set_text(format!("悟空　{}{pin}", v.state.label()));
+            .set_text(escape(&format!("{}　{name}{pin}", v.who)));
         for (item, a) in &self.checks {
-            item.set_checked(v.checked(*a));
+            item.set_checked(v.checked(a));
         }
     }
+}
+
+/// 選單裡的 & 是快速鍵記號，要寫兩個才會顯示
+fn escape(s: &str) -> String {
+    s.replace('&', "&&")
 }

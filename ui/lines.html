@@ -25,7 +25,7 @@ textarea{display:block;width:100%;height:118px;resize:vertical;border:0;border-t
 </style>
 </head>
 <body>
-<aside class="drag"><select id="st" aria-label="哪個狀態的台詞"></select><div id="list" role="tablist" aria-label="台詞清單"></div>
+<aside class="drag"><select id="st" data-raw aria-label="哪個狀態的台詞"></select><div id="list" role="tablist" aria-label="台詞清單"></div>
 <div class="tools"><button id="add" title="新增台詞" aria-label="新增台詞"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="dup" title="複製這一句" aria-label="複製這一句"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/></svg></button><button id="del" title="刪除這一句" aria-label="刪除這一句" style="margin-left:auto"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button></div></aside>
 <main><div id="bar" class="drag"><h1 id="ttl"></h1></div><div id="work">
 <div class="card"><div class="view"><div id="bub"></div><img id="who" alt=""></div></div>
@@ -36,36 +36,33 @@ textarea{display:block;width:100%;height:118px;resize:vertical;border:0;border-t
 <div class="r"><b class="g">顏色</b><span id="cols" style="display:flex;gap:8px"></span><input type="color" id="col" aria-label="自訂顏色"></div>
 <div class="r end"><span class="g dim">字型、大小、顏色只會改這一句。</span><button class="btn" id="all">套用到這個狀態的每一句</button></div></div>
 </div></main>
-<script src="app.js"></script>
+<script src="i18n.js"></script><script src="app.js"></script>
 <script>{
-const $=i=>document.getElementById(i),MAX=120,LINES=6;
-const N={working:"工作中",happy:"開心",sleeping:"睡著",waiting:"等待",idle:"閒置"},base={f:"",z:13,c:"#1a1a1a"};
-const F=[["","系統預設"],["PingFang TC, Microsoft JhengHei UI","黑體"],["Songti TC, PMingLiU","宋體／明體"],["Kaiti TC, DFKai-SB","楷體"],["Hiragino Maru Gothic ProN, Yu Gothic UI","日文圓體"],["ui-monospace, Consolas","等寬"]];
-const CO=["#1a1a1a","#c0392b","#d4680a","#1f7a3d","#1565c0","#7b3fa0"];
-const mk=(t,o={})=>({t,...base,...o});
-const D={working:[mk("オラ、わくわくしてきたぞ！\n我開始**興奮**起來了！"),mk("いまから{本気|ほんき}{出|だ}すぞ！\n現在要拿出真本事了！")],happy:[mk("# やったー！\n成功啦！",{c:"#d4680a"}),mk("さすがだな！\n真有你的！")],sleeping:[mk("Zzz…")],waiting:[mk("どうする？\n換你決定囉！")],idle:[mk("おっす！オラ{悟空|ごくう}！\n嘿！我是悟空！"),mk("{腹|はら}へったなあ…\n肚子餓了啊…"),mk("もっと{強|つよ}いやつと{戦|たたか}いてえ！\n好想跟更強的傢伙打一場！"),mk("そろそろ{寝|ね}たほうがいいぞ\n差不多該去睡了喔")]};
-const [hk,hn,hr]=location.hash.slice(1).split(",");if(hk&&!N[hk]){N[hk]=decodeURIComponent(hn||hk);D[hk]=[mk("")]}
-const KANA=hr!="nokana";let st=hk||"working",i=0;const L=()=>D[st],cur=()=>L()[i];
-const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const inl=s=>esc(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\{([^|{}]+)\|([^|{}]+)\}/g,KANA?"<ruby>$1<rt>$2</rt></ruby>":"$1").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/\*(.+?)\*/g,"<em>$1</em>").replace(/~~(.+?)~~/g,"<s>$1</s>");
+const MAX=120,LINES=6,KANA=()=>C.kana;
+const F=[["","系統預設",'"PingFang TC","Microsoft JhengHei UI",sans-serif'],["song","宋體／明體",'"Songti TC",PMingLiU,serif'],["kai","楷體",'"Kaiti TC","DFKai-SB",cursive'],["maru","日文圓體",'"Hiragino Maru Gothic ProN","Yu Gothic UI",sans-serif'],["mono","等寬",'Menlo,Consolas,monospace']].filter(f=>WIN||f[0]!="kai");
+const CO=["#1a1a1a","#c0392b","#d4680a","#1f7a3d","#1565c0","#7b3fa0"],NEW=()=>({text:"",font:"",size:13,color:"#1a1a1a"});
+let st=state(INIT.arg)?INIT.arg:"idle",i=0;const L=()=>state(st).lines,cur=()=>L()[i];
+// 規則要和 src/text.rs 一致
+const inl=s=>esc(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\{([^|{}]+)\|([^|{}]+)\}/g,KANA()?"<ruby>$1<rt>$2</rt></ruby>":"$1").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/\*(?! )(.+?)\*/g,"<em>$1</em>").replace(/~~(.+?)~~/g,"<s>$1</s>");
 const html=t=>t.split("\n").map(l=>/^#{1,3} /.test(l)?`<p class="h">${inl(l.replace(/^#+ /,""))}</p>`:/^[-*] /.test(l)?`<ul><li>${inl(l.slice(2))}</li></ul>`:`<p>${inl(l)||"<br>"}</p>`).join("");
 // 字數只算看得到的字，格式符號和假名不算
-const plain=t=>t.replace(/\{([^|{}]+)\|[^|{}]+\}/g,"$1").replace(/^(#{1,3}|[-*]) /gm,"").replace(/\*\*|~~|[*`]/g,"");
-function bad(t){if(/!\[[^\]]*\]\(/.test(t)||/<img/i.test(t))return"不支援圖片，請刪掉 ![…](…) 這段。";if(/^\s*\|.*\|/m.test(t))return"不支援表格，請改成清單。";if(/\[[^\]]+\]\([^)]*\)/.test(t))return"不支援連結，請直接寫文字。";if(!t.trim())return"還沒寫內容，這一句不會顯示。";if([...plain(t).replace(/\n/g,"")].length>MAX)return`超過 ${MAX} 字，泡泡放不下。`;if(t.split("\n").length>LINES)return`最多 ${LINES} 行。`;return""}
-function list(){$("list").innerHTML=L().map((x,k)=>`<button role="tab" data-i="${k}" aria-selected="${k==i}"><b>${esc(plain(x.t).split("\n")[0])||"（空白）"}</b><span class="dim ${bad(x.t)?"bad":""}">${bad(x.t)?"需要修改":esc(plain(x.t).split("\n")[1]||" ")}</span></button>`).join("");$("del").disabled=L().length<2}
-function view(){const x=cur(),e=bad(x.t);$("bub").innerHTML=x.t.trim()?html(x.t):"（空白）";$("bub").className=x.t.trim()?"":"empty";Object.assign($("bub").style,{fontFamily:x.f||"inherit",fontSize:x.z+"px",color:x.t.trim()?x.c:""});$("err").textContent=e||(KANA||!/\{[^|{}]+\|[^|{}]+\}/.test(x.t)?`支援粗體、斜體、刪除線、標題、清單、行內程式碼${KANA?"、假名":""}。不支援圖片、表格和連結。`:"假名目前關閉，只會顯示漢字。要顯示請到設定的「語言」打開。");$("err").className=e?"":"note";const n=[...plain(x.t).replace(/\n/g,"")].length;$("cnt").textContent=`${n}／${MAX} 字`;$("cnt").className=n>MAX?"over":"";$("szo").textContent=x.z;$("cols").innerHTML=CO.map(c=>`<button class="dot" data-c="${c}" style="background:${c}" aria-pressed="${c==x.c}" aria-label="顏色 ${c}"></button>`).join("");$("col").value=x.c}
-function load(){const x=cur();$("md").value=x.t;$("font").value=x.f;$("sz").value=x.z;$("ttl").textContent=`「${N[st]}」的台詞`;$("who").src=`img/${["working","happy","sleeping","waiting"].includes(st)?st:"idle"}-thumb.webp`;list();view();glass()}
-function wrap(a,b=a){const m=$("md"),s=m.selectionStart,e=m.selectionEnd,t=m.value.slice(s,e)||"文字";m.setRangeText(a+t+b,s,e);m.focus();m.setSelectionRange(s+a.length,s+a.length+t.length);m.dispatchEvent(new Event("input"))}
-if(!KANA){$("ruby").disabled=true;$("ruby").title="要先到設定的「語言」打開「漢字標示假名」"}
-$("st").innerHTML=Object.entries(N).map(([k,n])=>`<option value="${k}">${n}</option>`).join("");$("st").value=st;$("font").innerHTML=F.map(([v,n])=>`<option value="${v}">${n}</option>`).join("");
+const plain=t=>t.replace(/\{([^|{}]+)\|[^|{}]+\}/g,"$1").replace(/^(#{1,3}|[-*]) /gm,"").replace(/\*\*|~~|[*`]/g,""),len=t=>[...plain(t).replace(/\n/g,"")].length;
+function bad(t){if(/!\[[^\]]*\]\(/.test(t)||/<img/i.test(t))return"不支援圖片，請刪掉 ![…](…) 這段。";if(/^\s*\|.*\|/m.test(t))return"不支援表格，請改成清單。";if(/\]\(/.test(t))return"不支援連結，請直接寫文字。";if(!t.trim())return"還沒寫內容，這一句不會顯示。";if(len(t)>MAX)return`超過 ${MAX} 字，泡泡放不下。`;if(t.split("\n").length>LINES)return`最多 ${LINES} 行。`;return""}
+function list(){$("list").innerHTML=L().map((x,k)=>{const b=bad(x.text),p=plain(x.text).split("\n");return`<button role="tab" data-i="${k}" aria-selected="${k==i}"><b>${p[0]?raw(p[0]):"（空白）"}</b><span class="dim ${b?"bad":""}">${b?"需要修改":raw(p[1]||" ")}</span></button>`}).join("")||'<p class="dim" style="padding:8px 10px">這個狀態還沒有台詞，按下面的「＋」新增。</p>';$("del").disabled=$("dup").disabled=!L().length;$("add").disabled=L().length>=60}
+function view(){const x=cur()||NEW(),e=cur()?bad(x.text):"",on=x.text.trim();$("bub").innerHTML=on?`<div data-raw>${html(x.text)}</div>`:"（空白）";$("bub").className=on?"":"empty";Object.assign($("bub").style,{fontFamily:F.find(f=>f[0]==x.font)?.[2]||F[0][2],fontSize:x.size+"px",color:on?x.color:""});
+ $("err").textContent=e||(KANA()||!/\{[^|{}]+\|[^|{}]+\}/.test(x.text)?KANA()?"支援粗體、斜體、刪除線、標題、清單、行內程式碼、假名。不支援圖片、表格和連結。":"支援粗體、斜體、刪除線、標題、清單、行內程式碼。不支援圖片、表格和連結。":"假名目前關閉，只會顯示漢字。要顯示請到設定的「一般」打開。");$("err").className=e?"":"note";
+ const n=len(x.text);$("cnt").textContent=`${n}／${MAX} 字`;$("cnt").className=n>MAX?"over":"";$("szo").textContent=x.size;$("cols").innerHTML=CO.map(c=>`<button class="dot" data-c="${c}" style="background:${c}" aria-pressed="${c==x.color}" aria-label="顏色"></button>`).join("");$("col").value=x.color}
+function load(){i=Math.max(0,Math.min(i,L().length-1));const x=cur()||NEW();$("md").value=x.text;$("font").value=x.font;$("sz").value=x.size;$("ttl").innerHTML=`<span>「</span>${nmh(st)}<span>」的台詞</span>`;$("who").src=thumb(who(state(st).character).id,st);for(const e of["md","font","sz","col","all"])$(e).disabled=!cur();$("ruby").disabled=!KANA()||!cur();$("ruby").title=KANA()?"選一段漢字，加上假名":"要先到設定的「一般」打開「漢字標示假名」";list();view();glass()}
+function wrap(a,b=a){const m=$("md"),s=m.selectionStart,e=m.selectionEnd,t=m.value.slice(s,e)||(b=="|かな}"?"漢字":"文字");m.focus();m.setRangeText(a+t+b,s,e);const p=b=="|かな}"?[s+a.length+t.length+1,s+a.length+t.length+b.length-1]:[s+a.length,s+a.length+t.length];m.setSelectionRange(...p);m.dispatchEvent(new Event("input"))}
+$("st").innerHTML=prof().states.map(s=>`<option value="${s.key}">${esc(s.name||tr(SN[s.key]))}</option>`).join("");$("st").value=st;$("font").innerHTML=F.map(f=>`<option value="${f[0]}">${f[1]}</option>`).join("");
 $("st").onchange=e=>{st=e.target.value;i=0;load()};
-$("md").oninput=e=>{cur().t=e.target.value;list();view()};$("font").onchange=e=>{cur().f=e.target.value;view()};$("sz").addEventListener("input",e=>{cur().z=+e.target.value;view()});$("col").oninput=e=>{cur().c=e.target.value;view()};
-document.addEventListener("keydown",e=>{if(e.key=="Escape")send("close")});
+$("md").oninput=e=>{cur().text=e.target.value;list();view();later()};$("font").onchange=e=>{cur().font=e.target.value;view();save()};$("sz").addEventListener("input",e=>{cur().size=+e.target.value;view();later()});$("col").oninput=e=>{cur().color=e.target.value;view();later()};
 document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
- if(d.i){i=+d.i;load()}else if(d.c){cur().c=d.c;view()}else if(d.w)wrap(d.w);else if(b.id=="ruby"){const m=$("md"),t=m.value.slice(m.selectionStart,m.selectionEnd)||"漢字";wrap("{","|かな}")}
- else if(d.p){const m=$("md"),s=m.value.lastIndexOf("\n",m.selectionStart-1)+1;m.value.startsWith(d.p,s)?m.setRangeText("",s,s+d.p.length):m.setRangeText(d.p,s,s);m.focus();m.dispatchEvent(new Event("input"))}
- else if(b.id=="add"){L().push(mk(""));i=L().length-1;load();$("md").focus()}else if(b.id=="dup"){L().splice(i+1,0,{...cur()});i++;load()}else if(b.id=="del"){L().splice(i,1);i=Math.min(i,L().length-1);load()}
- else if(b.id=="all"){const{f,z,c}=cur();for(const x of L())Object.assign(x,{f,z,c});b.textContent="已套用";setTimeout(()=>b.textContent="套用到這個狀態的每一句",1500)}});
-load();
+ if(d.i){i=+d.i;load()}else if(!cur()&&b.id!="add")return;else if(d.c){cur().color=d.c;view();save()}else if(d.w)wrap(d.w);else if(b.id=="ruby")wrap("{","|かな}");
+ else if(d.p){const m=$("md"),s=m.value.lastIndexOf("\n",m.selectionStart-1)+1;m.focus();m.value.startsWith(d.p,s)?m.setRangeText("",s,s+d.p.length):m.setRangeText(d.p,s,s);m.dispatchEvent(new Event("input"))}
+ else if(b.id=="add"){L().push(NEW());i=L().length-1;load();save();$("md").focus()}else if(b.id=="dup"){L().splice(i+1,0,{...cur()});i++;load();save()}else if(b.id=="del"){L().splice(i,1);load();save()}
+ else if(b.id=="all"){const{font,size,color}=cur();for(const x of L())Object.assign(x,{font,size,color});save();b.textContent="已套用";setTimeout(()=>b.textContent="套用到這個狀態的每一句",1500)}});
+window.redraw=load;load();
+send({cmd:"ready"});
 }</script>
 </body></html>
