@@ -19,10 +19,12 @@ nav button[aria-selected=true]{background:var(--sel)}nav button:disabled{opacity
 .foot button{border:0;background:none;display:inline-flex;gap:6px;align-items:center;height:28px;border-radius:7px;padding:0 10px}.foot button:hover{background:var(--sel)}.foot svg{width:15px;height:15px;color:var(--blue)}
 
 main{display:flex;flex-direction:column;height:100vh}
-#bar{position:relative;flex:none;margin-left:-232px;padding-left:252px!important;background:var(--bar);border-bottom:1px solid var(--edge);display:flex;align-items:center;justify-content:center;gap:4px;min-height:52px;padding:6px 20px;overflow:auto hidden;scrollbar-width:none}
+#bar{position:relative;flex:none;margin-left:-232px;padding-left:252px!important;background:var(--bar);border-bottom:1px solid var(--edge);display:flex;align-items:center;justify-content:center;gap:4px;min-height:52px;padding:6px 20px;overflow:hidden}
 #bar h1{font-size:15px;font-weight:600;margin:0}
-#bar button{position:relative;flex:none;border:0;background:none;width:78px;height:84px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 0 0;border-radius:10px;font-size:12px;color:var(--dim);font-weight:600}
+#bar button,#bar .more{position:relative;flex:none;border:0;background:none;width:78px;height:84px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 0 0;border-radius:10px;font-size:12px;color:var(--dim);font-weight:600}
 #bar i{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:light-dark(#dcdce0,#3a3b41);overflow:hidden;font-style:normal}
+#bar button>span,#bar .more>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bar .more{width:78px}#bar .more i{font-size:25px;line-height:1;padding-bottom:4px}#bar .more select{position:absolute;inset:0;width:100%;max-width:none;height:100%;opacity:0}#bar .more:has(select:focus-visible) i{outline:3px solid color-mix(in srgb,var(--blue) 55%,transparent)}
 #bar i svg{width:24px;height:24px}
 #bar button[aria-selected=true]{color:var(--ink)}#bar button[aria-selected=true] i{background:color-mix(in srgb,var(--blue) 24%,var(--pane));box-shadow:0 0 0 2px var(--blue)}
 #bar button[aria-selected=true]::after{content:"";position:absolute;bottom:-6px;border:8px solid transparent;border-top:0;border-bottom-color:var(--pane)}
