@@ -1,0 +1,36 @@
+#!/bin/zsh
+# 在 Mac 上一次做出所有安裝檔 → dist/。第一次先跑 tools/setup-mac.sh。
+# 用法：package.sh [mac|win]（不給就全部）
+set -e
+cd "$(dirname "$0")/.."; ROOT=$PWD; T=$ROOT/.tools
+export PATH=$T/bin:$T/venv/bin:$HOME/.cargo/bin:$PATH MACOSX_DEPLOYMENT_TARGET=11.0
+# 不要把本機的使用者路徑留在公開的程式裡
+export RUSTFLAGS="--remap-path-prefix=$HOME=/build"
+V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); N=Kintoun-$V
+mkdir -p dist
+
+mac() { # 目標 檔名
+  cargo build --release --target $1
+  local D=$(mktemp -d); local A="$D/筋斗雲.app"; mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"
+  cp target/$1/release/kintoun "$A/Contents/MacOS/"; cp assets/icon.icns "$A/Contents/Resources/"
+  sed "s/@VERSION@/$V/" packaging/Info.plist > "$A/Contents/Info.plist"
+  codesign --force --sign - "$A"; codesign --verify --strict "$A"     # 沒有簽章的 ARM 程式會直接被系統擋下
+  ln -s /Applications "$D/Applications"
+  rm -f dist/$N-$2.dmg
+  hdiutil create -quiet -volname "筋斗雲" -srcfolder "$D" -format ULMO -ov dist/$N-$2.dmg
+  rm -rf "$D"
+}
+
+if [ "$1" != win ]; then
+  mac x86_64-apple-darwin macOS-Intel
+  mac aarch64-apple-darwin macOS-AppleSilicon
+fi
+if [ "$1" != mac ]; then
+  tools/make_res.sh
+  cargo zigbuild --release --target x86_64-pc-windows-gnu
+  E=$ROOT/target/x86_64-pc-windows-gnu/release/kintoun.exe
+  NSISDIR=$T/nsis/share/nsis $T/nsis/bin/makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$V -DEXE=$E -DOUT=$ROOT/dist/$N-Windows-x64-Setup.exe packaging/windows.nsi
+  rm -f dist/$N-Windows-x64-Portable.zip; (cd ${E:h} && zip -q $ROOT/dist/$N-Windows-x64-Portable.zip kintoun.exe)
+fi
+(cd dist && shasum -a 256 $N-* > SHA256SUMS.txt)
+ls -lh dist
