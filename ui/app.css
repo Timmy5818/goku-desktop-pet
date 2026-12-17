@@ -92,3 +92,4 @@ pre{font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;margin:6px 0 0;padding:
 html.blocked::after{content:"";position:fixed;inset:0;z-index:99;background:light-dark(#00000029,#0000006b)}
 .tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}.tags span{display:inline-flex;align-items:center;gap:3px;background:var(--btn);border-radius:99px;padding:2px 4px 2px 10px;font-size:12px}.tags button{border:0;background:none;color:var(--dim);width:20px;height:20px;padding:0}
 input[type=time]{height:27px;border:1px solid var(--edge);border-radius:7px;background:var(--field);padding:0 7px}select{max-width:230px}
+.drop.over{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 8%,var(--card))}

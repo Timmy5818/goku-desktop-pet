@@ -38,6 +38,10 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/html; charset=utf-8",
             include_bytes!("../ui/when.html"),
         ),
+        "/transfer" => (
+            "text/html; charset=utf-8",
+            include_bytes!("../ui/transfer.html"),
+        ),
         "/triggers.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/triggers.js"),
@@ -149,6 +153,8 @@ enum Child {
     Lines,
     Import,
     When,
+    /// 全部設定的匯出與匯入
+    Transfer,
 }
 
 impl Child {
@@ -157,6 +163,7 @@ impl Child {
             "lines" => Some(Self::Lines),
             "import" => Some(Self::Import),
             "when" => Some(Self::When),
+            "transfer" => Some(Self::Transfer),
             _ => None,
         }
     }
@@ -165,6 +172,7 @@ impl Child {
         match self {
             Self::Lines => ("lines", "台詞", (860.0, 640.0)),
             Self::Import => ("import", "匯入角色", (680.0, 720.0)),
+            Self::Transfer => ("transfer", "匯出與匯入", (640.0, 620.0)),
             Self::When => ("when", "顯示時機", (880.0, 700.0)),
         }
     }
