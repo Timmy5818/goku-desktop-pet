@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
-tray-icon = { version = "0.21", default-features = false }
+tray-icon = { version = "0.24", default-features = false }
 image-webp = "0.2"
 fast_image_resize = "5"
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
@@ -17,11 +17,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 dirs = "6"
 auto-launch = "0.5"
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = "0.3"
-objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSView", "NSScreen", "NSEvent", "NSResponder"] }
+objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSView", "NSScreen", "NSEvent", "NSResponder", "NSButton", "NSControl"] }
 objc2-quartz-core = "0.3"
 objc2-core-graphics = "0.3"
 objc2-core-foundation = "0.3"

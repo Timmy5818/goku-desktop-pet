@@ -8,6 +8,7 @@ mod lines;
 mod menu;
 mod platform;
 mod settings;
+mod settings_window;
 mod state;
 
 use canvas::Canvas;
@@ -155,7 +156,7 @@ impl App {
     fn start(&mut self, el: &ActiveEventLoop) {
         let attr = platform::window_attributes(
             Window::default_attributes()
-                .with_title("筋斗雲")
+                .with_title("桌面寵物")
                 .with_decorations(false)
                 .with_transparent(cfg!(target_os = "macos")) // Windows 用分層視窗，不靠 winit
                 .with_resizable(false)
@@ -176,7 +177,7 @@ impl App {
         let (rgba, w, h) = clip::decode_still(include_bytes!("../assets/tray.webp"));
         let tray = TrayIconBuilder::new()
             .with_icon(tray_icon::Icon::from_rgba(rgba, w, h).expect("內建圖示錯誤"))
-            .with_tooltip("筋斗雲")
+            .with_tooltip("桌面寵物")
             .with_menu(Box::new(menu.menu.clone()))
             .build()
             .expect("無法建立選單列圖示");
@@ -579,6 +580,10 @@ fn main() {
                 eprintln!("Claude Code 設定沒有改：{e}");
                 std::process::exit(1);
             }
+            return;
+        }
+        Some("--settings-preview") => {
+            settings_window::preview();
             return;
         }
         Some("--snapshot") => {
