@@ -3,210 +3,216 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>悟空設定視窗</title>
-<meta name="claude:search" content="悟空桌面寵物的設定視窗外觀樣品。可以切換 AI 連動、人物與狀態、外觀與位置、一般四個分頁，拖曳螢幕圖上的悟空看位置、調透明度和大小，也能打開匯入角色的說明視窗。橘色與藍色道服配色的桌面軟體設定畫面（preferences window mock-up）。">
+<title>設定</title>
 <style>
 :root{color-scheme:light dark;
---bg:light-dark(#fff,#171a21);--side:light-dark(#17408b,#0f2450);--panel:light-dark(#fff4e6,#222630);--line:light-dark(#ead9c2,#363c49);
---ink:light-dark(#1b1d24,#f1ede6);--dim:light-dark(#6a5f52,#b3ab9d);--gi:light-dark(#e8620c,#ff8a35);--gitext:light-dark(#b84700,#ff9d55);--on:light-dark(#fff,#1b1206);
---blue:light-dark(#17408b,#8db4ff);--ok:light-dark(#17703f,#6fd39b);--bad:light-dark(#b3261e,#ff9a90)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+--pane:light-dark(#fff,#1e1f22);--card:light-dark(#f6f6f7,#2a2b2f);--edge:light-dark(#e6e6e8,#38393e);--ink:light-dark(#1d1d1f,#ececee);--dim:light-dark(#6c6c72,#a2a2a9);
+--blue:light-dark(#0a7aff,#2b8cff);--link:light-dark(#0063d6,#69aeff);--btn:light-dark(#e6e6e8,#3c3d43);--field:light-dark(#fff,#1b1c1f);--bar:light-dark(#ececef,#27282c);
+--side:light-dark(#f9fafc,#2c2d32);--sel:light-dark(#dcdde1,#45464d);--ok:light-dark(#1f7a3d,#63cf85);--bad:light-dark(#c0271f,#ff8d85);--warn:light-dark(#9a5b00,#f2b35a)}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"PingFang TC","Microsoft JhengHei UI","Noto Sans TC",sans-serif;display:grid;grid-template-columns:212px minmax(0,1fr);overflow:hidden}
+body{margin:0;background:var(--pane);color:var(--ink);font:13px/1.45 -apple-system,"PingFang TC","Segoe UI Variable Text","Microsoft JhengHei UI",sans-serif;display:grid;grid-template-columns:224px minmax(0,1fr);overflow:hidden;cursor:default;user-select:none;-webkit-user-select:none}
 button,input,select{font:inherit;color:inherit}
-button{cursor:pointer}
-:focus-visible{outline:3px solid var(--gi);outline-offset:2px}
-h1{font-size:25px;line-height:1.2;margin:0 0 4px;font-weight:700}
-h2{font-size:16px;margin:26px 0 10px;font-weight:700}
-p{margin:0}.dim{color:var(--dim)}.small{font-size:13px}
-img{max-width:100%;display:block}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--blue) 55%,transparent);outline-offset:1px}
+p{margin:0}.dim{color:var(--dim);font-size:12px}img{display:block;max-width:100%}
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
-aside{background:var(--side);color:#fff;display:flex;flex-direction:column;padding:18px 12px 0;overflow:hidden}
-aside button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 12px;margin-bottom:4px;border:0;border-radius:9px;background:none;color:#dfe8fb;text-align:left}
-aside button:hover{background:#ffffff1c}aside button[aria-selected=true]{background:var(--gi);color:var(--on);font-weight:700}
-aside button:disabled{opacity:.55;cursor:default;background:none}
-aside svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-aside small{margin-left:auto;font-size:13px}
-.now{margin:auto -12px 0;background:linear-gradient(#f9a03c,#f2701d);padding:12px 10px 0;text-align:center;color:#2a1200}
-.now b{display:block;font-size:15px}.now span{font-size:13px}.now img{width:150px;height:150px;margin:0 auto}
+aside{margin:8px 0 8px 8px;padding:52px 10px 12px;border-radius:16px;background:var(--side);border:1px solid light-dark(#dddee2,#3d3e44);box-shadow:0 3px 14px light-dark(#0000001c,#00000059);position:relative;z-index:2;display:flex;flex-direction:column}
+.win aside{padding-top:14px}
+nav button{display:flex;align-items:center;gap:13px;width:100%;height:36px;padding:0 12px;margin-bottom:6px;border:0;border-radius:9px;background:none;text-align:left;font-size:14px}
+nav svg{width:20px;height:20px;color:var(--blue);flex:none}
+nav button[aria-selected=true]{background:var(--sel)}nav button:disabled{opacity:.45}nav small{margin-left:auto;font-size:11px}
+.foot{margin-top:auto;border-top:1px solid light-dark(#00000014,#ffffff1f);padding-top:11px;text-align:center}
+.foot button{border:0;background:none;display:inline-flex;gap:6px;align-items:center;height:28px;border-radius:7px;padding:0 10px}.foot button:hover{background:var(--sel)}.foot svg{width:15px;height:15px;color:var(--blue)}
 
-main{overflow:auto;padding:26px 30px 34px;scrollbar-gutter:stable}
-section[hidden]{display:none}
-.row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}
-.row>div:first-child{flex:1}.row b{font-weight:600}
-.sw{appearance:none;flex:none;width:46px;height:27px;border-radius:99px;background:light-dark(#b9b2a8,#545b69);position:relative;margin:0;cursor:pointer;transition:background .15s}
-.sw::after{content:"";position:absolute;inset:3px auto 3px 3px;width:21px;border-radius:50%;background:#fff;transition:translate .15s}
-.sw:checked{background:var(--gi)}.sw:checked::after{translate:19px 0}
-.btn{min-height:38px;padding:0 15px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
-.btn:hover{border-color:var(--gi)}.btn.main{background:var(--gi);border-color:var(--gi);color:var(--on);font-weight:700}
-.seg{display:inline-flex;flex-wrap:wrap;background:var(--panel);border-radius:9px;padding:3px}
-.seg button{border:0;background:none;min-height:36px;padding:0 14px;border-radius:7px}.seg button[aria-pressed=true]{background:var(--gi);color:var(--on);font-weight:700}
-input[type=text],select{min-height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 11px}
-input[type=range]{accent-color:var(--gi);width:100%;height:28px;margin:0}
-code,pre{font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-pre{margin:8px 0;padding:11px 13px;background:var(--panel);border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+main{display:flex;flex-direction:column;height:100vh}
+#bar{position:relative;flex:none;margin-left:-232px;padding-left:252px!important;background:var(--bar);border-bottom:1px solid var(--edge);display:flex;align-items:center;justify-content:center;gap:4px;min-height:52px;padding:6px 20px;overflow:auto hidden;scrollbar-width:none}
+#bar h1{font-size:15px;font-weight:600;margin:0}
+#bar button{position:relative;flex:none;border:0;background:none;width:78px;height:84px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 0 0;border-radius:10px;font-size:12px;color:var(--dim);font-weight:600}
+#bar i{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:light-dark(#dcdce0,#3a3b41);overflow:hidden;font-style:normal}
+#bar i svg{width:24px;height:24px}
+#bar button[aria-selected=true]{color:var(--ink)}#bar button[aria-selected=true] i{background:color-mix(in srgb,var(--blue) 24%,var(--pane));box-shadow:0 0 0 2px var(--blue)}
+#bar button[aria-selected=true]::after{content:"";position:absolute;bottom:-6px;border:8px solid transparent;border-top:0;border-bottom-color:var(--pane)}
+#body{flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:light-dark(#c3c3c9,#55565d) transparent;padding:22px 20px 34px}
+section{max-width:860px;margin:auto}section[hidden]{display:none}
 
-.ai{border-bottom:1px solid var(--line);padding:14px 0}.ai header{display:flex;align-items:center;gap:13px}
-.mark{flex:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:15px;color:#fff}
-.ai header div{flex:1}.ai b{font-size:16px}.st{font-size:13px}.st.ok{color:var(--ok)}.st.no{color:var(--dim)}.st.run{color:var(--gitext);font-weight:700}
-.ai details{margin:6px 0 0 53px;font-size:14px}.ai summary{cursor:pointer;color:var(--blue);padding:4px 0}
-.note{background:var(--panel);border-radius:10px;padding:12px 15px;margin:16px 0 4px}
+h2{font-size:13px;font-weight:700;margin:20px 10px 8px}h2:first-child{margin-top:0}
+.card{background:var(--card);border:1px solid var(--edge);border-radius:10px;margin-bottom:10px}
+.r{display:flex;align-items:center;gap:11px;padding:11px 12px;min-height:44px}.card>*+*{border-top:1px solid var(--edge)}.r>.g{flex:1}
+.r b{font-weight:600}.r.end{justify-content:flex-end}
+.ic{flex:none;width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:700;background:linear-gradient(#9a9aa2,#77777f)}.ic svg{width:16px;height:16px}
+.ic.l{width:32px;height:32px;border-radius:8px;background:#fff;border:1px solid light-dark(#e3e3e6,#fff)}.ic.l img{width:21px;height:21px}.ic.b{background:linear-gradient(#5fb0f5,#2f82dc)}.ic.o{background:linear-gradient(#f5b471,#dd8a3c)}.ic.p{background:linear-gradient(#a59be8,#7769cf)}.ic.t{background:linear-gradient(#7cc4ba,#469a8f)}
+.sw{appearance:none;-webkit-appearance:none;flex:none;width:38px;height:22px;border-radius:99px;background:light-dark(#d5d5d9,#55565d);margin:0;position:relative;transition:background .15s}
+.sw::after{content:"";position:absolute;inset:2px auto 2px 2px;width:22px;border-radius:99px;background:#fff;box-shadow:0 1px 2px #0004;transition:translate .15s}
+.sw:checked{background:var(--blue)}.sw:checked::after{translate:12px 0}
+.btn{border:0;border-radius:7px;background:var(--btn);height:26px;padding:0 13px;font-weight:500;white-space:nowrap}.btn:hover{filter:brightness(.96)}.btn.main{background:var(--blue);color:#fff}
+select,input[type=text]{height:27px;border:1px solid var(--edge);border-radius:7px;background:var(--field);padding:0 9px;user-select:text;-webkit-user-select:text}
+input.n{width:58px;text-align:center}
+input[type=range]{width:100%;accent-color:var(--blue);margin:0}
+.seg{display:inline-flex;background:var(--btn);border-radius:8px;padding:2px;flex:none}.seg button{border:0;background:none;height:24px;padding:0 13px;border-radius:6px}.seg button[aria-pressed=true]{background:light-dark(#fff,#64656d);box-shadow:0 1px 2px #0003;font-weight:600}
+details{margin:-2px 0 12px 12px;font-size:12px;color:var(--dim)}summary{font-weight:600;cursor:default;padding:2px 0;list-style-position:outside}details p{padding:4px 12px 0}
+.ok{color:var(--ok)}.run{color:var(--link)}.warn{color:var(--warn)}
+pre{font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;margin:6px 0 0;padding:8px 10px;background:var(--field);border:1px solid var(--edge);border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 
-.prof{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 18px}.prof select{min-width:170px}
-.tabs{display:flex;gap:4px;border-bottom:2px solid var(--gi);overflow-x:auto}
-.tabs button{flex:none;border:0;background:none;min-height:42px;padding:0 15px;border-radius:9px 9px 0 0}
-.tabs button[aria-selected=true]{background:var(--gi);color:var(--on);font-weight:700}
-.state{display:grid;grid-template-columns:250px minmax(0,1fr);gap:26px;padding-top:20px}
-.stage{background:linear-gradient(light-dark(#bfe0f7,#24446e) 72%,light-dark(#f0c48a,#6b4a27) 72%);border-radius:12px;height:262px;display:grid;place-items:end center;overflow:hidden}
-.stage img{width:240px}
-.chars{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
-.chars button{border:2px solid var(--line);border-radius:11px;background:var(--bg);padding:6px 6px 8px;min-height:124px;font-size:14px}
-.chars button[aria-pressed=true]{border-color:var(--gi);background:var(--panel);font-weight:700}
-.chars img{height:82px;margin:0 auto}.chars .add{border-style:dashed;color:var(--gitext)}.chars .add i{display:block;font:300 44px/82px sans-serif}
-.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{min-height:38px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--bg)}
-.chips button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:var(--bg);font-weight:600}
-.num{display:inline-flex;align-items:center;gap:8px}.num input{width:72px;text-align:center}
+.state{display:grid;grid-template-columns:212px minmax(0,1fr);gap:14px;align-items:start}
+.stage{height:212px;display:grid;place-items:end center;overflow:hidden;background:linear-gradient(light-dark(#eef1f5,#303238),light-dark(#dfe4ea,#26272b))}
+.stage img{width:206px}
+.chars{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;padding:11px 12px}
+.chars button{border:1px solid var(--edge);border-radius:9px;background:var(--field);padding:5px 4px 7px;font-size:12px;height:104px}.chars img{height:70px;margin:0 auto}
+.chars button[aria-pressed=true]{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue);font-weight:600}.chars .add{color:var(--link)}.chars .add svg{width:26px;height:70px;display:block;margin:auto}
 
-.desk{position:relative;width:100%;aspect-ratio:16/9;max-height:330px;border-radius:12px;border:8px solid light-dark(#2b2f38,#05070a);background:linear-gradient(165deg,#5fa8dd,#a6d3ef 62%,#f6cf95);overflow:hidden;touch-action:none;margin-top:14px}
-.desk::before{content:"";position:absolute;inset:0 0 auto;height:4%;background:#ffffffb0}
-.desk .win{position:absolute;left:9%;top:15%;width:48%;height:56%;border-radius:8px;background:#fffffff0;box-shadow:0 6px 18px #0003;z-index:2}
-.desk .win::before{content:"";display:block;height:13%;background:#e3e6ec;border-radius:8px 8px 0 0}
-#pet{position:absolute;cursor:grab;z-index:3;user-select:none;touch-action:none}#pet:active{cursor:grabbing}#pet img{width:100%;pointer-events:none}
-#pet.lock{cursor:not-allowed}
-.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 30px}.two label{display:block;padding-top:14px;font-weight:600}.two output{float:right;color:var(--gitext)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:10px;margin-bottom:10px}
+.grid button{display:flex;align-items:center;gap:10px;text-align:left;border:1px solid var(--edge);border-radius:10px;background:var(--card);padding:9px 10px;min-height:94px}.grid button:hover{border-color:var(--blue)}
+.grid img{flex:none;width:72px;height:72px;object-fit:contain}.grid b{display:block;font-size:14px}.grid .add{color:var(--link);justify-content:center;border-style:dashed;background:none}
+.dd{position:relative}.dd>button{display:flex;align-items:center;gap:8px;border:1px solid var(--edge);border-radius:7px;background:var(--field);min-height:28px;padding:3px 9px;max-width:380px;text-align:left}.dd>button svg{flex:none;width:13px;height:13px;color:var(--dim)}
+.pop{position:absolute;right:0;bottom:calc(100% + 5px);z-index:5;width:350px;padding:5px;background:var(--pane);border:1px solid var(--edge);border-radius:10px;box-shadow:0 10px 30px #0003}.pop[hidden]{display:none}
+.pop button{display:grid;grid-template-columns:20px minmax(0,1fr);width:100%;border:0;background:none;text-align:left;padding:6px 8px;border-radius:7px}.pop button:hover{background:var(--sel)}.pop svg{width:15px;height:15px;margin-top:2px;color:var(--blue);visibility:hidden}.pop [aria-checked=true] svg{visibility:visible}
+.eg{margin:0;padding:10px 12px 11px 30px}.eg li{padding:1px 0}
+.desk{position:relative;aspect-ratio:16/9;max-height:300px;margin:12px auto;border-radius:9px;border:6px solid light-dark(#3a3b40,#0b0b0d);background:linear-gradient(160deg,light-dark(#b9cbdc,#39475a),light-dark(#e2e6ea,#23282f));overflow:hidden;width:calc(100% - 24px);max-width:540px}
+.desk::before{content:"";position:absolute;inset:0 0 auto;height:4%;background:#ffffff80}
+.desk .w{position:absolute;left:9%;top:15%;width:46%;height:56%;border-radius:6px;background:light-dark(#fffffff0,#3b3d43f0);box-shadow:0 4px 12px #0002;z-index:2}
+#pet{position:absolute;z-index:1;touch-action:none}#pet img{width:100%;pointer-events:none}
 
-dialog{border:0;border-radius:14px;padding:0;width:min(760px,94vw);max-height:92vh;background:var(--bg);color:var(--ink);box-shadow:0 20px 60px #0007}
-dialog::backdrop{background:#0b1733a8}
-.dlg{padding:22px 26px 24px}.dlg header{display:flex;align-items:start;gap:12px}.dlg header div{flex:1}
-.drop{border:2px dashed var(--gi);border-radius:12px;background:var(--panel);text-align:center;padding:20px;margin:16px 0}
-.spec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.spec div{background:var(--panel);border-radius:9px;padding:10px 12px;font-size:13px}.spec b{display:block;font-size:16px}
-.res{list-style:none;margin:10px 0;padding:0}.res li{padding:5px 0 5px 28px;position:relative}.res li::before{position:absolute;left:4px;font-weight:800}
-.res .y::before{content:"✓";color:var(--ok)}.res .n::before{content:"✕";color:var(--bad)}
-.res .n{color:var(--bad)}
-@media(max-width:640px){body{display:block;overflow:auto;height:auto}aside{padding:8px;flex-direction:row;overflow-x:auto}aside button{width:auto;flex:none;margin:0}.now{display:none}main{padding:20px 16px}.state,.two{grid-template-columns:minmax(0,1fr)}.spec{grid-template-columns:repeat(2,minmax(0,1fr))}aside small{margin-left:4px}}
+.lang{width:100%;border:0;background:none;text-align:left}.lang svg{width:17px;height:17px;color:var(--blue);visibility:hidden}.lang[aria-checked=true] svg{visibility:visible}
+.hero{text-align:center;padding:18px 0 22px}.hero img{width:104px;margin:0 auto 8px}.hero b{font-size:21px;display:block}
+
+dialog{border:0;border-radius:14px;padding:0;width:min(660px,92vw);max-height:90vh;background:var(--pane);color:var(--ink);box-shadow:0 18px 60px #0006}dialog::backdrop{background:#0005}
+.dlg{padding:18px 20px 20px}.dlg header{display:flex;gap:10px;align-items:center;margin-bottom:12px}.dlg header b{font-size:15px;display:block}.dlg header div{flex:1}
+.drop{border:1.5px dashed light-dark(#b9b9c0,#5b5c64);border-radius:10px;text-align:center;padding:18px;background:var(--card);margin-bottom:12px}
+.spec{display:grid;grid-template-columns:132px minmax(0,1fr) auto;gap:0}.spec>*{padding:7px 12px;border-top:1px solid var(--edge)}.spec>:nth-child(-n+3){border:0;color:var(--dim);font-size:12px}
+.res{list-style:none;margin:10px auto 0;padding:0;width:max-content;max-width:100%;text-align:left}.res li{padding:2px 0}.res .y::before{content:"✓  ";color:var(--ok);font-weight:700}.res .n{color:var(--bad)}.res .n::before{content:"✕  ";font-weight:700}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<aside role="tablist" aria-label="設定分頁">
-<button role="tab" data-t="ai"><svg viewBox="0 0 24 24"><path d="M9 15l6-6M8 11l-3 3a4 4 0 005.7 5.7l2.8-2.8M16 13l3-3a4 4 0 00-5.7-5.7l-2.8 2.8"/></svg>AI 連動</button>
-<button role="tab" data-t="who"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.4 4-6.5 8-6.5s7.200 2.100 8 6.500"/></svg>人物與狀態</button>
-<button role="tab" data-t="look"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>外觀與位置</button>
-<button role="tab" data-t="misc"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>一般</button>
-<button disabled><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg>聊天<small>第二階段</small></button>
-<div class="now"><b id="nowname"></b><span id="nowwhy"></span><img id="nowimg" alt="目前的悟空"></div>
-</aside>
+<aside class="drag"><nav role="tablist" aria-label="設定分頁" id="nav"></nav>
+<div class="foot"><button data-t="lang"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span id="lname"></span></button></div></aside>
+<main><div id="bar" class="drag"></div><div id="body">
 
-<main>
 <section id="ai">
-<h1>AI 連動</h1><p class="dim">勾選的工具一開始工作，悟空就會跟著動。可以勾好幾個。</p>
-<p class="note" id="aisum" role="status"></p>
-<div id="ailist"></div>
-<h2>自訂連動</h2>
-<div id="cust"></div>
-<button class="btn" id="addc" style="margin-top:12px">新增自訂連動</button>
+<h2>AI 工具</h2><div class="card" id="ailist"></div>
+<details><summary>連動會改動什麼…</summary><p>Claude Code：在 ~/.claude/settings.json 加上通知，原本的設定都保留，修改前先備份。</p><p>Codex：在 ~/.codex/hooks.json 加上通知。第一次要在 Codex 輸入 /hooks 按信任。</p><p>GitHub Copilot：在 ~/.copilot/hooks 放一個獨立檔案。目前支援 Copilot CLI。</p><p>Google Antigravity：在 ~/.gemini/config/hooks.json 加上通知，App、IDE 和指令版共用。</p></details>
+<h2>自訂連動</h2><div id="cust"></div>
 </section>
 
 <section id="who" hidden>
-<h1>人物與狀態</h1><p class="dim">每種狀態都能各自選角色，也能決定什麼時候出現。</p>
-<div class="prof"><label for="prof">設定檔</label><select id="prof"><option>預設</option><option>上班安靜版</option></select><button class="btn" id="pnew">另存新設定檔</button><button class="btn">匯出</button><button class="btn">匯入</button></div>
-<div class="tabs" role="tablist" aria-label="狀態" id="sts"></div>
-<div class="state"><div><div class="stage"><img id="big" alt=""></div><p class="small dim" id="info" style="margin-top:8px"></p></div>
-<div><h2 style="margin-top:0">使用的角色</h2><div class="chars" id="chars"></div>
-<h2>什麼時候顯示</h2><div class="chips" id="trig"></div><p class="small dim" style="margin-top:9px">一個時機只會屬於一種狀態，選了就會從原本的狀態搬過來。</p>
-<div id="extra"></div></div></div>
+<div id="over"><div class="card"><div class="r"><span class="ic b"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></svg></span><b class="g">設定檔</b><select id="prof" aria-label="設定檔"><option>預設</option><option>上班安靜版</option></select><button class="btn" id="pnew">另存新檔…</button><button class="btn">匯出整套…</button><button class="btn main" id="openall">匯入整套…</button></div></div>
+<h2>所有狀態</h2><div class="grid" id="grid"></div><p class="dim" style="padding:2px 12px">點一下就能修改那個狀態。</p></div>
+<div id="one"><div class="state"><div class="card"><div class="stage" style="border-radius:9px 9px 0 0"><img id="big" alt=""></div><div class="r dim" id="info"></div></div>
+<div><div class="card"><div class="r"><b class="g">使用的角色</b></div><div class="chars" id="chars"></div></div></div></div>
+<h2>什麼時候顯示</h2><div class="card" id="trig"></div>
+<h2>台詞</h2><div class="card" id="say"></div>
+<div id="del"></div></div>
 </section>
 
 <section id="look" hidden>
-<h1>外觀與位置</h1><p class="dim">直接拖曳圖上的悟空，桌面上的會同步移動。</p>
-<div class="desk" id="desk"><div class="win" id="win"></div><div id="pet" tabindex="0" role="img" aria-label="悟空的位置，可用方向鍵移動"><img alt=""></div></div>
-<div class="prof" style="margin:12px 0 0"><select id="mon" aria-label="螢幕"><option>主螢幕（2560×1440）</option><option>第二螢幕（1291×933）</option></select><span class="seg" id="snap"><button data-x="0">靠左</button><button data-x=".5">置中</button><button data-x="1">靠右</button></span></div>
-<div class="two"><label>大小<output id="so"></output><input id="size" type="range" min="80" max="600" step="10" value="360"></label><label>透明度<output id="oo"></output><input id="opa" type="range" min="20" max="100" value="100"></label></div>
-<h2>顯示層級</h2><span class="seg" id="lev"><button>最上層</button><button>一般視窗</button><button aria-pressed="true">最底層</button></span>
-<div style="margin-top:14px">
-<div class="row"><div><b>自動置右</b><p class="small dim">不管換什麼動作，身體右邊都對齊同一條線</p></div><input class="sw" type="checkbox" id="auto" checked aria-label="自動置右"></div>
-<div class="row"><div><b>鎖定位置</b><p class="small dim">不會被不小心拖走，點一下仍然會說話</p></div><input class="sw" type="checkbox" id="lock" aria-label="鎖定位置"></div>
-<div class="row"><div><b>滑鼠完全穿過</b><p class="small dim">悟空只負責顯示，點擊一律落到後面的視窗</p></div><input class="sw" type="checkbox" id="thru" aria-label="滑鼠完全穿過"></div></div>
+<div class="card"><div class="desk" id="desk"><div class="w"></div><div id="pet" tabindex="0" role="img" aria-label="人物的位置，可用方向鍵移動"><img src="img/working-thumb.webp" alt=""></div></div>
+<div class="r"><span class="g dim">拖曳圖上的人物，桌面上的會同步移動</span><span class="seg" id="snap"><button data-x="0">靠左</button><button data-x=".5">置中</button><button data-x="1">靠右</button></span></div></div>
+<h2>外觀</h2><div class="card">
+<div class="r"><b style="width:90px">大小</b><input class="g" id="size" type="range" min="80" max="600" step="10" value="360" aria-label="大小"><span id="so" style="width:44px;text-align:right"></span></div>
+<div class="r"><b style="width:90px">透明度</b><input class="g" id="opa" type="range" min="20" max="100" value="100" aria-label="透明度"><span id="oo" style="width:44px;text-align:right"></span></div>
+<div class="r"><b class="g">顯示層級</b><span class="seg" id="lev"><button>最上層</button><button>一般視窗</button><button aria-pressed="true">最底層</button></span></div></div>
+<h2>位置</h2><div class="card">
+<div class="r"><div class="g"><b>自動置右</b><p class="dim">不管換什麼動作，身體右邊都對齊同一條線。</p></div><input class="sw" type="checkbox" id="auto" checked aria-label="自動置右"></div>
+<div class="r"><div class="g"><b>鎖定位置</b><p class="dim">不會被不小心拖走，點一下仍然會說話。</p></div><input class="sw" type="checkbox" id="lock" aria-label="鎖定位置"></div>
+<div class="r"><div class="g"><b>滑鼠完全穿過</b><p class="dim">人物只負責顯示，點擊一律落到後面的視窗。</p></div><input class="sw" type="checkbox" aria-label="滑鼠完全穿過"></div></div>
 </section>
 
 <section id="misc" hidden>
-<h1>一般</h1><p class="dim">改動會馬上套用，不用按儲存。</p><div style="margin-top:12px">
-<div class="row"><div><b>開機自動啟動</b></div><input class="sw" type="checkbox" checked aria-label="開機自動啟動"></div>
-<div class="row"><div><b>點一下會說話</b></div><input class="sw" type="checkbox" checked aria-label="點一下會說話"></div>
-<div class="row"><div><b>全部恢復預設</b><p class="small dim">匯入的角色會保留</p></div><button class="btn">恢復預設</button></div>
-<div class="row"><div><b>版本</b><p class="small dim">1.1.0（外觀樣品）</p></div><button class="btn">打開下載頁</button></div></div>
+<div class="card"><div class="r"><b class="g">開機自動啟動</b><input class="sw" type="checkbox" checked aria-label="開機自動啟動"></div>
+<div class="r"><b class="g">點一下會說話</b><input class="sw" type="checkbox" checked aria-label="點一下會說話"></div></div>
+<h2>重設</h2><div class="card"><div class="r"><div class="g"><b>全部恢復預設</b><p class="dim">匯入的角色會保留。</p></div><button class="btn">恢復預設…</button></div></div>
 </section>
-</main>
+
+<section id="lang" hidden>
+<h2>介面語言</h2><div class="card" id="langs" role="radiogroup" aria-label="介面語言"></div>
+<h2>人物說的話</h2><div class="card"><div class="r"><div class="g"><b>對話泡泡</b><p class="dim">翻譯會跟著介面語言。</p></div><span class="seg" id="bub"><button aria-pressed="true">日文＋翻譯</button><button>只有日文</button><button>只有翻譯</button></span></div>
+<div class="r"><b class="g">漢字標示假名</b><input class="sw" type="checkbox" checked aria-label="漢字標示假名"></div></div>
+</section>
+
+<section id="about" hidden>
+<div class="hero"><img src="img/icon.png" alt=""><b>悟空桌面寵物</b><p class="dim">版本 1.1.0（外觀樣品）</p></div>
+<div class="card"><div class="r"><b class="g">自動檢查更新</b><input class="sw" type="checkbox" aria-label="自動檢查更新"></div><div class="r"><span class="g dim">上次檢查：還沒檢查過</span><button class="btn">立即檢查</button></div></div>
+<div class="card"><div class="r"><b class="g">原始碼</b><button class="btn">打開 GitHub</button></div><div class="r"><b class="g">回報問題</b><button class="btn">打開 Issues</button></div><div class="r"><b class="g">使用的開源軟體</b><button class="btn">查看授權…</button></div></div>
+<p class="dim" style="padding:2px 12px">非官方、非營利的粉絲作品，與《七龍珠》權利人及各 AI 公司無關。角色動畫由 AI 產生；各 AI 工具的名稱與標誌屬於各公司。</p>
+</section>
+</div></main>
 
 <dialog id="imp" aria-labelledby="imph"><div class="dlg">
-<header><div><h1 id="imph">匯入角色</h1><p class="dim">放進「<span id="impst"></span>」。不符合的檔案會擋下來，並告訴你哪裡要改。</p></div><button class="btn" data-x>關閉</button></header>
-<div class="drop"><b>把檔案拖到這裡</b><p class="small dim" style="margin:4px 0 12px">動態 WebP、APNG、GIF，或不會動的 PNG</p><button class="btn main">選擇檔案</button>
-<p class="small dim" style="margin-top:12px">樣品示範：<button class="btn" data-r="1">合格的檔案</button> <button class="btn" data-r="0">不合格的檔案</button></p><ul class="res" id="res" style="text-align:left;max-width:430px;margin-inline:auto"></ul></div>
-<div class="spec"><div><b>透明背景</b>一定要有。MP4 沒有透明，不能用</div><div><b>正方形</b>建議 800×800，最少 256，最多 1024</div><div><b>3～4 秒</b>可以 1～8 秒，最多 120 格</div><div><b>每秒 12～16 格</b>可以 8～30 格</div><div><b>頭尾同一個姿勢</b>循環時才不會跳一下</div><div><b>30 MB 以內</b>腳底離下緣約 5%，換動作才會站在同一條線</div></div>
-<h2>用 AI 產生</h2><p>先請 AI 畫一張站好的全身圖，再用「圖片變影片」讓它動起來，最後去掉綠色背景、存成動態 WebP。</p>
-<div class="seg" id="pseg" style="margin-top:10px"><button aria-pressed="true">第一步：畫圖</button><button>第二步：變成動畫</button></div><pre id="prompt"></pre>
-<div class="prof" style="margin:0"><button class="btn" id="copy">複製提示詞</button><button class="btn">另存範例檔</button></div>
+<header><div><b id="imph">匯入角色</b><p class="dim" id="impd"></p></div><span class="seg" id="mode"><button>整套</button><button>單一狀態</button></span><button class="btn" data-x>關閉</button></header>
+<div class="drop"><p style="margin-bottom:9px" id="dropt"></p><button class="btn main" id="pickf"></button><p class="dim" style="margin-top:12px">樣品示範　<button class="btn" data-r="1">合格</button> <button class="btn" data-r="0">不合格</button></p><ul class="res" id="res"></ul></div>
+<div id="packs"><h2 style="margin-top:4px">整套要怎麼放</h2><div class="card"><div style="padding:10px 12px 12px"><p>把各狀態的動畫放進同一個資料夾，或壓成一個 ZIP，檔名照這樣取就會自動對好：</p><pre>我的角色/
+  working.webp    工作中
+  happy.webp      開心
+  sleeping.webp   睡著
+  waiting.webp    等待
+  idle.webp       閒置（必要，其他沒給的狀態都用它代替）
+  pet.json        名稱、台詞、自訂狀態、顯示時機（可以不放）</pre></div><div class="r end"><button class="btn">另存範例套件…</button></div></div><h2>每個動畫的規格</h2></div><div class="card spec"><span>項目</span><span>可以接受</span><span>建議</span><b>格式</b><span>動態 WebP、APNG、GIF、靜態 PNG</span><span>動態 WebP</span><b>背景</b><span>必須透明（MP4 沒有透明，不能用）</span><span>透明</span><b>尺寸</b><span>正方形，256～1024</span><span>800×800</span><b>長度</b><span>1～8 秒，最多 120 格</span><span>3～4 秒</span><b>速度</b><span>每秒 8～30 格</span><span>12～16 格</span><b>循環</b><span>頭尾同一個姿勢，才不會跳一下</span><span>完全相同</span><b>檔案大小</b><span>30 MB 以內</span><span>約 10 MB</span></div>
+<h2>用 AI 產生</h2><div class="card"><div class="r"><span class="g">先畫一張全身圖，再讓它動起來，最後去掉綠色背景。</span><span class="seg" id="pseg"><button aria-pressed="true">1 畫圖</button><button>2 變成動畫</button></span></div><div style="padding:6px 12px 12px"><pre id="prompt"></pre></div><div class="r end"><button class="btn">另存範例檔…</button><button class="btn" id="copy">複製提示詞</button></div></div>
 </div></dialog>
 
 <script>{
-const IMG=/*IMG*/{};
-const $=i=>document.getElementById(i),all=(s,r=document)=>[...r.querySelectorAll(s)];
-const S={working:{n:"工作中",t:["think","tool"]},happy:{n:"開心",t:["done","free"]},sleeping:{n:"睡著",t:["idle"]},waiting:{n:"等待",t:["ask"]},idle:{n:"閒置",t:[]},c1:{n:"思考中",t:[],img:"waiting"}};
-const T={think:"AI 思考、產生訊息",tool:"AI 使用工具",ask:"等你同意或回覆",done:"剛做完",free:"平常沒工作",idle:"太久沒工作"};
-const C=[["悟空","working"],["悟空・站立","idle"],["悟空・歡呼","happy"]];
-let cur="working",tab="ai",pick={},sleep=30,done=8;
-const im=k=>IMG[S[k].img||k];
-const AI=[
- {n:"Claude Code",m:"C",c:"#c15f3c",on:1,s:"run",w:"正在工作",d:"會在 ~/.claude/settings.json 加上通知，原本的設定都保留，修改前先備份。"},
- {n:"Codex",m:"Cx",c:"#2c2f36",on:0,s:"no",w:"這台電腦沒有找到",d:"勾選後，第一次打開 Codex 要輸入 /hooks 按下信任，這是 Codex 的安全規定。"},
- {n:"GitHub Copilot",m:"Gh",c:"#6e40c9",on:0,s:"no",w:"這台電腦沒有找到",d:"支援 Copilot CLI。會在 ~/.copilot/hooks 放一個獨立檔案，取消勾選就刪掉。"},
- {n:"Google Antigravity",m:"Ag",c:"#1a73e8",on:1,s:"ok",w:"已連動，目前沒在工作",d:"App、IDE 和指令版共用同一份設定，勾一次全部有效。"}];
-const CU=[{n:"我的本機模型",on:1,way:0}];
-function ai(){
- $("ailist").innerHTML=AI.map((a,i)=>`<div class="ai"><header><span class="mark" style="background:${a.c}">${a.m}</span><div><b>${a.n}</b><p class="st ${a.on||a.s=="no"?a.s:"no"}">${a.on||a.s=="no"?a.w:"沒有連動"}</p></div><input class="sw" type="checkbox" data-a="${i}" ${a.on?"checked":""} aria-label="連動 ${a.n}"></header><details><summary>會改動什麼</summary>${a.d}</details></div>`).join("");
- $("cust").innerHTML=CU.map((c,i)=>`<div class="ai"><header><span class="mark" style="background:#17703f">自</span><div><input type="text" value="${c.n}" aria-label="名稱" style="width:min(240px,100%)"></div><input class="sw" type="checkbox" data-c="${i}" ${c.on?"checked":""} aria-label="連動 ${c.n}"></header><div style="margin:10px 0 0 53px"><span class="seg"><button data-w="${i}0" aria-pressed="${c.way==0}">AI API 轉接</button><button data-w="${i}1" aria-pressed="${c.way==1}">執行指令</button></span>${c.way==0?`<p style="margin-top:10px">原本的 API 網址</p><input type="text" value="http://localhost:11434/v1" style="width:100%" aria-label="API 網址"><p style="margin-top:10px">把你的聊天軟體改成連這個網址，悟空就知道 AI 正在回覆：</p><pre>http://127.0.0.1:47821/${i+1}/v1</pre><p class="small dim">只在這台電腦裡轉送，不會記下內容或金鑰。</p>`:`<p style="margin-top:10px">任何程式在開始和結束時執行這兩行就行：</p><pre>goku-pet --state working --from my-ai
-goku-pet --state done --from my-ai</pre>`}</div></div>`).join("");
- const n=[...AI,...CU].filter(x=>x.on).length;$("aisum").textContent=n?`已連動 ${n} 個。只要其中一個在工作，悟空就會工作；全部做完才會慶祝。`:"一個都沒勾：悟空只會單純顯示，不會跟著任何 AI 切換。";
- now()}
-function now(){const on=AI[0].on;const k=tab=="who"?cur:on?"working":"happy";$("nowimg").src=im(k);$("nowname").textContent=S[k].n;$("nowwhy").textContent=tab=="who"?"預覽中":on?"Claude Code 正在工作":"單純顯示"}
-function who(){
- $("sts").innerHTML=Object.entries(S).map(([k,s])=>`<button role="tab" data-s="${k}" aria-selected="${k==cur}">${s.n}</button>`).join("")+`<button id="adds">＋ 新增狀態</button>`;
- const p=pick[cur]??0,src=p?IMG[C[p][1]]:im(cur);$("big").src=src;$("big").alt=S[cur].n+"的預覽";
- $("info").textContent="800×800，48 格，"+({sleeping:"4.8",idle:"3.4",waiting:"3.4"}[cur]||"3.0")+" 秒";
- $("chars").innerHTML=C.map((c,i)=>`<button data-p="${i}" aria-pressed="${i==p}"><img src="${i?IMG[c[1]]:im(cur)}" alt="">${c[0]}</button>`).join("")+`<button class="add" id="open"><i>＋</i>匯入角色</button>`;
- $("trig").innerHTML=Object.entries(T).map(([k,n])=>`<button data-g="${k}" aria-pressed="${S[cur].t.includes(k)}">${n}</button>`).join("");
- const t=S[cur].t;$("extra").innerHTML=(t.includes("idle")?`<h2>多久沒工作就切換</h2><span class="num"><input type="text" inputmode="numeric" id="slp" value="${sleep}" aria-label="分鐘">分鐘</span>`:"")+(t.includes("done")?`<h2>做完後顯示多久</h2><span class="num"><input type="text" inputmode="numeric" id="dn" value="${done}" aria-label="秒">秒，之後回到「平常沒工作」</span>`:"")+(S[cur].img?`<h2>自訂狀態</h2><button class="btn" id="del">刪除這個狀態</button>`:"");
- now()}
-let px=1,py=1;
-function look(){const d=$("desk"),w=d.clientWidth,h=d.clientHeight,z=Math.max(26,$("size").value/1440*h),p=$("pet");
- p.style.width=p.style.height=z+"px";const a=$("auto").checked;if(a)px=1;const ex=a?z*.13:0;
- p.style.left=px*(w-z)+ex-(a?w*.012:0)+"px";p.style.top=h*.04+py*(h*.96-z)+"px";p.style.opacity=$("opa").value/100;
- p.className=$("lock").checked?"lock":"";$("so").textContent=$("size").value;$("oo").textContent=$("opa").value+"%";p.firstChild.src=IMG.working;
- const l=all("button",$("lev")).findIndex(b=>b.ariaPressed=="true");p.style.zIndex=l==0?3:1}
-function go(t){tab=t;all("[data-t]").forEach(b=>b.ariaSelected=b.dataset.t==t);all("main>section").forEach(s=>s.hidden=s.id!=t);document.querySelector("main").scrollTop=0;if(t=="look")look();now()}
+const $=i=>document.getElementById(i),all=(s,r=document)=>[...r.querySelectorAll(s)],send=m=>window.ipc?.postMessage(m),img=k=>`img/${k}.webp`,thumb=k=>`img/${k}-thumb.webp`;
+if(navigator.userAgent.includes("Windows"))document.body.classList.add("win");
+const I={ai:'<path d="M9 15l6-6M8 11l-3 3a4 4 0 005.700 5.700l2.800-2.800M16 13l3-3a4 4 0 00-5.700-5.700l-2.800 2.800"/>',who:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.500 4-6.500 8-6.500s7 2 8 6.500"/>',look:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',misc:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',lang:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',about:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',chat:'<path d="M4 5h16v11H10l-5 4v-4H4z"/>'};
+const SI={working:'<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.500 19h19"/>',happy:'<circle cx="12" cy="12" r="9"/><path d="M8 14c1.500 3 6.500 3 8 0M9 9.500v.01M15 9.500v.01"/>',sleeping:'<path d="M20 14A8.500 8.500 0 1110 4a7 7 0 0010 10z"/>',waiting:'<path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/>',idle:'<path d="M5 9h11v6a4 4 0 01-4 4H9a4 4 0 01-4-4zM16 10h2a2.500 2.500 0 010 5h-2M8 3v2M12 3v2"/>',c1:'<path d="M9 18h6M10 21h4M8.500 15A6 6 0 1115.500 15c-.6.6-.8 1.200-.8 2H9.300c0-.8-.2-1.400-.8-2z"/>',c:'<path d="M12 4l2.300 5 5.200.6-3.900 3.600 1.100 5.300L12 15.800l-4.700 2.700 1.100-5.300L4.500 9.600 9.700 9z"/>'};
+const L={zh:["繁體中文","AI 連動","人物與狀態","外觀與位置","一般","語言","關於","聊天","第二階段","工作中","開心","睡著","等待","閒置","思考中","新增"],ja:["日本語","AI 連携","キャラクターと状態","外観と位置","一般","言語","このアプリについて","チャット","第2段階","作業中","うれしい","睡眠中","待機中","ひま","考え中","追加"],en:["English","AI connections","Characters","Appearance","General","Language","About","Chat","Phase 2","Working","Happy","Asleep","Waiting","Idle","Thinking","Add"]};
+let lg="zh",tab="ai",cur="all",drop=false,sys=false;const t=i=>L[lg][i],svg=(p,c="")=>`<svg viewBox="0 0 24 24" ${c}>${p}</svg>`;
+const N=["ai","who","look","misc","lang","about","chat"];
+const S={working:{i:9,g:["think","tool"]},happy:{i:10,g:["done","free"]},sleeping:{i:11,g:["idle"]},waiting:{i:12,g:["ask"]},idle:{i:13,g:[]},c1:{i:14,g:[],k:"waiting"}};
+const nm=k=>S[k].n||t(S[k].i),key=k=>S[k].k||k;
+const T=[["think","AI 思考、產生訊息",["你送出問題，AI 還在想","AI 正在打字回覆你"]],["tool","AI 使用工具",["AI 在讀檔案、改程式","AI 在執行指令或上網查資料"]],["ask","等你同意或回覆",["AI 問你能不能執行指令","AI 有問題要你回答"]],["done","剛做完",["AI 回覆完，任務剛結束"]],["free","平常沒工作",["沒有任何 AI 在跑"]],["idle","太久沒工作",["離上次 AI 工作已經過了一段時間"]]];
+const C=[["悟空",0],["悟空（站立）","idle"],["悟空（歡呼）","happy"]],pick={};let slp=30,dn=8;
+const A=[["Claude Code","claude-code",0,1,"run","正在工作"],["Codex","codex",0,0,"dim","這台電腦沒有找到"],["GitHub Copilot","copilot",0,0,"dim","這台電腦沒有找到"],["Google Antigravity","antigravity",0,1,"ok","已連動"]];
+const CU=[{n:"我的本機模型",on:1,w:0}];
+const SAY={working:["オラ、わくわくしてきたぞ！","我開始興奮起來了！"],happy:["やったー！","成功啦！"]};
+function nav(){$("nav").innerHTML=N.map((k,i)=>`<button role="tab" ${k=="chat"?"disabled":`data-t="${k}"`} aria-selected="${k==tab}">${svg(I[k])}${t(i+1)}${k=="chat"?`<small>${t(8)}</small>`:""}</button>`).join("");$("lname").textContent=t(0)}
+function bar(){const b=$("bar");
+ if(tab=="who")b.innerHTML=`<button role="tab" data-s="all" aria-selected="${cur=="all"}"><i>${svg('<rect x="4" y="4" width="7" height="7" rx="1.500"/><rect x="13" y="4" width="7" height="7" rx="1.500"/><rect x="4" y="13" width="7" height="7" rx="1.500"/><rect x="13" y="13" width="7" height="7" rx="1.500"/>')}</i>${{zh:"總覽",ja:"概要",en:"Overview"}[lg]}</button>`+Object.keys(S).map(k=>`<button role="tab" data-s="${k}" aria-selected="${k==cur}"><i>${svg(SI[k]||SI.c)}</i>${nm(k)}</button>`).join("")+`<button id="adds"><i>${svg('<path d="M12 6v12M6 12h12"/>')}</i>${t(15)}</button>`;
+ else if(tab=="look")b.innerHTML=["ROG PG279Q","Remote"].map((n,i)=>`<button role="tab" data-m="${i}" aria-selected="${i==mon}" style="width:104px"><i>${svg(I.look)}</i>${n}</button>`).join("");
+ else b.innerHTML=`<h1>${t(N.indexOf(tab)+1)}</h1>`}
+function ai(){$("ailist").innerHTML=A.map((a,i)=>`<div class="r"><span class="ic l"><img src="logo/${a[1]}.svg" alt=""></span><div class="g"><b>${a[0]}</b><p class="dim"><span class="${a[3]?a[4]:"dim"}">${a[3]&&a[4]=="dim"?"已勾選，安裝後就會生效":a[3]||a[4]=="dim"?a[5]:"沒有連動"}</span></p></div><input class="sw" type="checkbox" data-a="${i}" ${a[3]?"checked":""} aria-label="連動 ${a[0]}"></div>`).join("")+`<div class="r dim">${[...A.map(a=>a[3]),...CU.map(c=>c.on)].some(Boolean)?"其中一個在工作，人物就會跟著工作；全部做完才會慶祝。":"一個都沒開：人物只會單純顯示，不會跟著任何 AI 切換。"}</div>`;
+ $("cust").innerHTML=CU.map((c,i)=>`<div class="card"><div class="r"><span class="ic t">${svg(I.ai)}</span><div class="g"><input type="text" value="${c.n}" aria-label="名稱"></div><input class="sw" type="checkbox" data-c="${i}" ${c.on?"checked":""} aria-label="連動 ${c.n}"></div><div class="r"><b class="g">連動方式</b><span class="seg"><button data-w="${i}0" aria-pressed="${!c.w}">AI API 轉接</button><button data-w="${i}1" aria-pressed="${!!c.w}">執行指令</button></span></div>${c.w?`<div style="padding:10px 12px 12px"><p class="dim">任何程式在開始和結束時，各執行一行就行：</p><pre>goku-pet --state working --from my-ai
+goku-pet --state done --from my-ai</pre></div>`:`<div class="r"><b style="width:120px">原本的 API 網址</b><input class="g" type="text" value="http://localhost:11434/v1" aria-label="API 網址"></div><div style="padding:10px 12px 12px"><p class="dim">把你的聊天軟體改成連這個網址，人物就知道 AI 正在回覆。只在這台電腦裡轉送，不會記下內容或金鑰。</p><pre>http://127.0.0.1:47821/${i+1}/v1</pre></div>`}</div>`).join("")+`<div style="text-align:right"><button class="btn" id="addc">新增自訂連動…</button></div>`}
+const when=k=>S[k].g.map(g=>T.find(t=>t[0]==g)[1]).join("、")||"只有手動指定時";
+function who(){const ov=cur=="all";$("over").hidden=!ov;$("one").hidden=ov;
+ if(ov){$("grid").innerHTML=Object.keys(S).map(k=>`<button data-s="${k}"><img src="${thumb(C[pick[k]||0][1]||key(k))}" alt=""><span><b>${nm(k)}</b><span class="dim">${C[pick[k]||0][0]}<br>${when(k)}</span></span></button>`).join("")+`<button class="add" id="adds2">＋ 新增自訂狀態</button>`;return}
+ const p=pick[cur]||0,src=img(C[p][1]||key(cur));$("big").src=src;$("big").alt=nm(cur);$("info").textContent="800×800　48 格　"+({sleeping:"4.8",idle:"3.4",waiting:"3.4"}[key(cur)]||"3.0")+" 秒";
+ $("chars").innerHTML=C.map((c,i)=>`<button data-p="${i}" aria-pressed="${i==p}"><img src="${thumb(c[1]||key(cur))}" alt="">${c[0]}</button>`).join("")+`<button class="add" id="open">${svg('<path d="M12 5v14M5 12h14"/>')}匯入…</button>`;
+ const g=S[cur].g,on=T.filter(t=>g.includes(t[0]));
+ $("trig").innerHTML=`<div>${on.length?`<ul class="eg">${on.flatMap(t=>t[2].map(x=>`<li>${x}</li>`)).join("")}</ul>`:'<p class="r dim">目前沒有設定，只有從選單手動指定時才會出現。</p>'}</div><div class="r"><b class="g">顯示時機</b><div class="dd"><button id="ddb" aria-haspopup="true" aria-expanded="${drop}"><span>${on.map(t=>t[1]).join("、")||"沒有設定"}</span>${svg('<path d="M6 9l6 6 6-6"/>')}</button><div class="pop" role="menu" ${drop?"":"hidden"}>${T.map(([k,n])=>{const o=Object.keys(S).find(x=>x!=cur&&S[x].g.includes(k));return`<button role="menuitemcheckbox" data-g="${k}" aria-checked="${g.includes(k)}">${svg('<path d="M5 13l4 4L19 7"/>')}<span>${n}${o?`<br><span class="dim">現在是「${nm(o)}」在用，選了會改到這裡</span>`:""}</span></button>`}).join("")}</div></div></div>`+(g.includes("idle")?`<div class="r"><b class="g">多久沒工作才顯示</b><input class="n" type="text" inputmode="numeric" id="slp" value="${slp}" aria-label="分鐘"><span>分鐘</span></div>`:"")+(g.includes("done")?`<div class="r"><b class="g">做完後顯示多久</b><input class="n" type="text" inputmode="numeric" id="dn" value="${dn}" aria-label="秒"><span>秒</span></div>`:"");
+ const s=SAY[cur]||["",""];$("say").innerHTML=`<div class="r"><b style="width:60px">日文</b><input class="g" type="text" value="${s[0]}" placeholder="おっす！" aria-label="日文台詞"></div><div class="r"><b style="width:60px">翻譯</b><input class="g" type="text" value="${s[1]}" placeholder="嘿！" aria-label="翻譯台詞"></div><div class="r end"><span class="g dim">有好幾句時會隨機挑一句</span><button class="btn">再加一句…</button></div>`;
+ $("del").innerHTML=S[cur].i>13||S[cur].n?`<div style="text-align:right;margin-top:14px"><button class="btn" id="rm" style="color:var(--bad)">刪除這個狀態…</button></div>`:""}
+let md=0;function mode(m){md=m;all("button",$("mode")).forEach((b,i)=>b.ariaPressed=i==m);$("packs").hidden=!!m;$("res").innerHTML="";$("impd").textContent=m?`只換「${nm(cur)}」的動畫。`:"一次匯入所有狀態，存成新的設定檔。";$("dropt").textContent=m?"把動畫拖到這裡，或":"把資料夾或 ZIP 拖到這裡，或";$("pickf").textContent=m?"選擇檔案…":"選擇資料夾或 ZIP…"}
+let px=1,py=1,mon=0;
+function look(){const d=$("desk"),w=d.clientWidth,h=d.clientHeight,z=Math.max(24,$("size").value/1440*h),p=$("pet"),a=$("auto").checked;if(a)px=1;p.style.width=p.style.height=z+"px";p.style.left=px*(w-z)+(a?z*.13-w*.012:0)+"px";p.style.top=h*.04+py*(h*.96-z)+"px";p.style.opacity=$("opa").value/100;p.style.zIndex=all("button",$("lev"))[0].ariaPressed=="true"?3:1;$("so").textContent=$("size").value;$("oo").textContent=$("opa").value+"%"}
+function langs(){const R=[["sys","跟隨系統"],["zh","繁體中文"],["ja","日本語"],["en","English"]];$("langs").innerHTML=R.map(([k,n])=>`<button class="r lang" role="radio" data-l="${k}" aria-checked="${k=="sys"?sys:!sys&&k==lg}"><span class="g">${n}</span>${svg('<path d="M5 13l4 4L19 7"/>')}</button>`).join("")}
+function go(k){tab=k;nav();bar();all("section").forEach(s=>s.hidden=s.id!=k);$("body").scrollTop=0;if(k=="look")look()}
 const P=["可愛的小男孩角色，全身，站姿，雙腳分開，面向前方，手臂自然放下，\n乾淨的賽璐璐動畫風格，線條清楚，\n純綠色背景 (#00B140)，沒有影子，沒有地板，四周留白，正方形構圖","同一個角色坐在桌前打電腦，動作輕柔，\n鏡頭固定不動，背景維持純綠色，衣服和顏色不變，\n第一格和最後一格是同一個姿勢，可以無縫循環，\n長度 3 秒，每秒 16 格"];
-document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
- if(d.t)go(d.t);else if(d.s){cur=d.s;who()}else if(d.p){pick[cur]=+d.p;who()}
- else if(d.g){const h=S[cur].t.includes(d.g);for(const k in S)S[k].t=S[k].t.filter(x=>x!=d.g);if(!h)S[cur].t.push(d.g);who()}
- else if(d.w){CU[+d.w[0]].way=+d.w[1];ai()}
- else if(b.id=="addc"){CU.push({n:"新的連動",on:1,way:1});ai()}
- else if(b.id=="adds"){const k="c"+Date.now();S[k]={n:"自訂 "+(Object.keys(S).length-4),t:[],img:"idle"};cur=k;who()}
- else if(b.id=="del"){delete S[cur];cur="working";who()}
- else if(b.id=="open"){$("impst").textContent=S[cur].n;$("res").innerHTML="";$("imp").showModal()}
- else if(b.id=="pnew"){$("prof").add(new Option("新設定檔 "+$("prof").length,"",1,1))}
+document.addEventListener("click",e=>{if(drop&&!e.target.closest(".dd")){drop=false;who()}const b=e.target.closest("button");if(!b)return;const d=b.dataset,q=b.parentNode;
+ if(b.id=="ddb"){drop=!drop;who()}
+ else if(d.g){const h=S[cur].g.includes(d.g);for(const k in S)S[k].g=S[k].g.filter(v=>v!=d.g);if(!h)S[cur].g.push(d.g);who()}
+ else if(d.t)go(d.t);else if(d.s){cur=d.s;drop=false;$("body").scrollTop=0;bar();who()}else if(d.m){mon=+d.m;bar();look()}else if(d.p){pick[cur]=+d.p;who()}
+ else if(d.l){sys=d.l=="sys";lg=sys?"zh":d.l;langs();nav();bar();who()}
+ else if(d.w){CU[+d.w[0]].w=+d.w[1];ai()}else if(b.id=="addc"){CU.push({n:"新的連動",on:1,w:1});ai()}
+ else if(b.id=="adds"||b.id=="adds2"){const k="c"+Date.now();S[k]={n:"自訂 "+(Object.keys(S).length-4),g:[],k:"idle"};cur=k;bar();who()}
+ else if(b.id=="rm"){delete S[cur];cur="all";bar();who()}
+ else if(b.id=="open"||b.id=="openall"){mode(b.id=="open"?1:0);$("imp").showModal()}
+ else if(b.id=="pnew")$("prof").add(new Option("新設定檔 "+$("prof").length,"",1,1));
  else if(b.hasAttribute("data-x")&&b.closest("dialog"))$("imp").close();
- else if(d.r)$("res").innerHTML=(d.r=="1"?[["y","動態 WebP，有透明背景"],["y","800×800，正方形"],["y","48 格，3.0 秒"],["y","頭尾接得起來"],["y","可以使用，已加入角色清單"]]:[["y","動態 GIF"],["n","沒有透明背景：請先去背"],["n","1920×1080，不是正方形：請裁成正方形"],["n","12 秒太長：最多 8 秒"]]).map(r=>`<li class="${r[0]}">${r[1]}</li>`).join("");
- else if(b.parentNode.id=="lev"||b.parentNode.id=="pseg"){all("button",b.parentNode).forEach(x=>x.ariaPressed=x==b);if(b.parentNode.id=="lev")look();else $("prompt").textContent=P[all("button",$("pseg")).indexOf(b)]}
- else if(b.parentNode.id=="snap"){px=+d.x;py=1;$("auto").checked=px==1;look()}
- else if(b.id=="copy"){navigator.clipboard?.writeText($("prompt").textContent).then(()=>{b.textContent="已複製";setTimeout(()=>b.textContent="複製提示詞",1500)},()=>{})}});
-document.addEventListener("change",e=>{const d=e.target.dataset;if(d.a){const a=AI[d.a];a.on=e.target.checked;if(a.on&&a.s=="no")a.on=1;ai()}if(d.c){CU[d.c].on=e.target.checked;ai()}if(["auto","lock","thru"].includes(e.target.id))look();if(e.target.id=="slp")sleep=e.target.value;if(e.target.id=="dn")done=e.target.value});
+ else if(d.r)$("res").innerHTML=(!md?d.r=="1"?["y找到 5 個狀態：工作中、開心、睡著、等待、閒置","y每個動畫都符合規格","y已新增設定檔「我的角色」，可以直接切換"]:["y工作中、開心、閒置：符合規格","n睡著：1920×1080 不是正方形，請裁成正方形","n等待：沒有透明背景，請先去背","n整套都還沒匯入，改好再試一次"]:d.r=="1"?["y動態 WebP，有透明背景","y800×800，48 格，3.0 秒","y頭尾接得起來，已加入角色"]:["n沒有透明背景：請先去背","n1920×1080 不是正方形：請裁成正方形","n12 秒太長：最多 8 秒"]).map(r=>`<li class="${r[0]}">${r.slice(1)}</li>`).join("");
+ else if(d.x){px=+d.x;py=1;$("auto").checked=px==1;look()}
+ else if(q.id=="mode")mode(all("button",q).indexOf(b));
+ else if(q.className=="seg"){all("button",q).forEach(x=>x.ariaPressed=x==b);if(q.id=="lev")look();if(q.id=="pseg")$("prompt").textContent=P[all("button",q).indexOf(b)]}
+ else if(b.id=="copy")navigator.clipboard?.writeText($("prompt").textContent).then(()=>{b.textContent="已複製";setTimeout(()=>b.textContent="複製提示詞",1500)},()=>{})});
+document.addEventListener("change",e=>{const x=e.target,d=x.dataset;if(d.a){A[d.a][3]=x.checked;ai()}if(d.c){CU[d.c].on=x.checked;ai()}if(x.id=="auto")look();if(x.id=="slp")slp=x.value;if(x.id=="dn")dn=x.value});
 for(const i of["size","opa"])$(i).addEventListener("input",look);
-let g=null;const pet=$("pet");
+document.addEventListener("mousedown",e=>{if(e.button==0&&e.target.closest(".drag")&&!e.target.closest("button,input,select"))send("drag")});
+let g=null;const pet=$("pet"),lim=v=>Math.max(0,Math.min(1,v));
 pet.addEventListener("pointerdown",e=>{if($("lock").checked)return;pet.setPointerCapture(e.pointerId);g=[e.clientX-pet.offsetLeft,e.clientY-pet.offsetTop]});
-pet.addEventListener("pointermove",e=>{if(!g)return;const d=$("desk"),z=pet.offsetWidth,q=v=>Math.max(0,Math.min(1,v));$("auto").checked=false;px=q((e.clientX-g[0])/(d.clientWidth-z));py=q((e.clientY-g[1]-d.clientHeight*.04)/(d.clientHeight*.96-z));look()});
+pet.addEventListener("pointermove",e=>{if(!g)return;const d=$("desk"),z=pet.offsetWidth;$("auto").checked=false;px=lim((e.clientX-g[0])/(d.clientWidth-z));py=lim((e.clientY-g[1]-d.clientHeight*.04)/(d.clientHeight*.96-z));look()});
 pet.addEventListener("pointerup",()=>g=null);
-pet.addEventListener("keydown",e=>{const m={ArrowLeft:[-.03,0],ArrowRight:[.03,0],ArrowUp:[0,-.03],ArrowDown:[0,.03]}[e.key];if(!m||$("lock").checked)return;e.preventDefault();$("auto").checked=false;px=Math.max(0,Math.min(1,px+m[0]));py=Math.max(0,Math.min(1,py+m[1]));look()});
-addEventListener("resize",look);$("prompt").textContent=P[0];ai();who();go(["ai","who","look","misc"].includes(location.hash.slice(1))?location.hash.slice(1):"ai");
+pet.addEventListener("keydown",e=>{const m={ArrowLeft:[-.03,0],ArrowRight:[.03,0],ArrowUp:[0,-.03],ArrowDown:[0,.03]}[e.key];if(!m||$("lock").checked)return;e.preventDefault();$("auto").checked=false;px=lim(px+m[0]);py=lim(py+m[1]);look()});
+addEventListener("resize",()=>tab=="look"&&look());$("prompt").textContent=P[0];ai();who();langs();go("ai");
 }</script>
 </body></html>

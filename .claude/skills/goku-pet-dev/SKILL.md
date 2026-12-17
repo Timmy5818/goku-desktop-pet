@@ -44,6 +44,11 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 - 寫進 Claude Code 的路徑要用 `/`，因為它用 Git Bash 執行，`\` 會被吃掉。
 - 解除安裝前要先 `--remove-hooks`，不然 Claude Code 之後會一直找不到程式。
 
+**設定視窗（wry）**
+- 一定要用 `build_as_child`。`build` 會換掉 winit 的內容層，切換視窗時 winit 會當掉。
+- macOS 的紅黃綠按鈕位置是自己移的，系統改大小、切換焦點時會重排，要再呼叫 `place_traffic_lights`。
+- 設定畫面的圖用 `tools/make_ui_images.py` 產生的小圖，不要直接放 `assets/clips` 的無損原檔，會很卡。
+
 **macOS**
 - 系統座標往上為正，程式裡往下為正，只在 `mac.rs` 換算。
 - ARM 版一定要簽章（ad-hoc 就行），沒簽會直接打不開。
