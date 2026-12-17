@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>匯出與匯入</title>
+<link rel="stylesheet" href="app.css">
+<style>
+body{display:flex;flex-direction:column}#bar{margin:0;padding:6px 90px!important;min-height:56px}.win #bar{display:none}
+#work{flex:1;overflow:auto;padding:18px 20px;scrollbar-width:thin;scrollbar-color:light-dark(#c3c3c9,#55565d) transparent}
+.end2{flex:none;display:flex;gap:8px;align-items:center;padding:11px 20px;border-top:1px solid var(--edge);background:var(--card)}.btn:disabled{opacity:.45}
+.pw{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px 12px;background:light-dark(#fafafb,#25262a);border-top:1px dashed var(--edge)!important;border-radius:0 0 10px 10px}.pw p{flex-basis:100%}.pw input{flex:1 1 180px;height:28px;border:1px solid var(--edge);border-radius:7px;background:var(--field);padding:0 9px;user-select:text;-webkit-user-select:text}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="bar" class="drag"><h1 id="ttl"></h1></div>
+<div id="work">
+<div class="drop" id="drop"><p style="margin-bottom:9px">把備份檔拖到這裡，或</p><button class="btn main" id="pick">選擇備份檔…</button><input type="file" id="file" accept=".petbackup" hidden>
+<p class="dim" style="margin-top:12px">樣品示範　<button class="btn" data-r="1">正常的備份</button> <button class="btn" data-r="0">不能用的檔案</button></p><ul class="res" id="res" role="status"></ul></div>
+<div id="parts"><h2 id="ph"></h2><div class="card" id="list"></div><p class="dim" id="note" style="padding:2px 12px"></p></div>
+</div>
+<div class="end2"><span class="g dim" id="sum" style="flex:1"></span><button class="btn" id="no">取消</button><button class="btn main" id="ok"></button></div>
+<script src="app.js"></script>
+<script>{
+const $=i=>document.getElementById(i),ex=location.hash!="#import";
+// 最後一欄：換到別台電腦時要注意的事
+const P=[["who","人物與狀態","匯入的動畫、設定檔、顯示時機",38,"「開啟某個程式」的時機，這台沒有那個程式就不會觸發"],["say","台詞","每一句的內容、字型、大小、顏色",.1,"這台沒有的字型會改用系統預設"],["look","外觀與位置","大小、透明度、層級、位置",.1,"螢幕不同時，人物會放回螢幕範圍內"],["ai","AI 連動","勾選的工具、自訂連動的名稱和網址",.1,"匯入後要你再確認一次，才會改動 AI 工具的設定"],["misc","一般與語言","介面語言、假名、點一下會說話",.1,"開機自動啟動不會跟著帶過去"],["key","API 金鑰","自訂 AI API 的金鑰",0,""]];
+// 金鑰預設不勾；勾了一定要設密碼，備份檔裡的金鑰用它加密
+const on=new Set(P.map(p=>p[0]).filter(k=>k!="key"));let ready=ex,p1="",p2="";
+const need=()=>on.has("key")?ex?p1.length<8?"金鑰的密碼至少要 8 個字":p1!=p2?"兩次輸入的密碼不一樣":"":p1?"":"請輸入匯出時設定的密碼":"";
+const t=ex?"匯出全部設定":"匯入全部設定";document.title=$("ttl").textContent=t;$("drop").hidden=ex;$("ok").textContent=ex?"匯出…":"匯入";
+$("ph").textContent=ex?"要包含哪些":"要恢復哪些";$("note").textContent=ex?"API 金鑰預設不包含。聊天內容不會匯出。":"匯入前會自動備份目前的設定，不滿意可以復原。同名的人物會兩個都留著，不會覆蓋。";
+function draw(){$("parts").hidden=!ready;$("list").innerHTML=P.map(([k,n,d,,w])=>`<div class="r"><div class="g"><b>${n}</b><p class="dim">${d}${ex||!w?"":`<br>${w}`}</p></div><input class="sw" type="checkbox" data-k="${k}" ${on.has(k)?"checked":""} aria-label="${n}"></div>${k=="key"&&on.has(k)?`<div class="pw"><p class="dim">${ex?"拿到金鑰的人可以用你的額度。請設一組密碼，匯入時要輸入；忘記就救不回來。":"金鑰有加密，要輸入匯出時設定的密碼。"}</p><input type="password" id="p1" autocomplete="new-password" placeholder="${ex?"密碼（至少 8 個字）":"密碼"}" aria-label="密碼">${ex?`<input type="password" id="p2" autocomplete="new-password" placeholder="再輸入一次" aria-label="再輸入一次密碼">`:""}</div>`:""}`).join("");for(const[i,v]of[["p1",p1],["p2",p2]])if($(i))$(i).value=v;foot()}
+function foot(){const e=need();
+ const mb=P.filter(p=>on.has(p[0])).reduce((a,p)=>a+p[3],0);$("ok").disabled=!ready||!on.size||!!e;$("sum").style.color=ready&&e&&(p1||p2)?"var(--bad)":"";$("sum").textContent=!ready?"":!on.size?"至少要選一項":e?e:ex?`大約 ${mb<1?"1 MB 以內":Math.round(mb)+" MB"}`:`會恢復 ${on.size} 項`}
+const show=a=>$("res").innerHTML=a.map(r=>`<li class="${r[0]}">${r.slice(1)}</li>`).join("");
+const picked=f=>{if(!f.length)return;$("res").textContent="";const l=document.createElement("li");l.textContent=`選了「${f[0].name}」。這是外觀樣品，還不會真的讀取。`;$("res").append(l)};
+document.addEventListener("input",e=>{if(e.target.id=="p1")p1=e.target.value;else if(e.target.id=="p2")p2=e.target.value;else return;foot()});
+document.addEventListener("change",e=>{const x=e.target;if(x.dataset.k){x.checked?on.add(x.dataset.k):on.delete(x.dataset.k);if(x.dataset.k=="key")p1=p2="";draw();if(x.checked&&x.dataset.k=="key"){$("p1").focus();$("p1").scrollIntoView({block:"center"})}}if(x.id=="file"){picked(x.files);x.value=""}});
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.id=="no")send("close");if(b.id=="pick")$("file").click();
+ if(b.dataset.r){ready=b.dataset.r=="1";show(ready?["y備份檔完整，來自 Windows，版本 1.1.0","y包含 2 個人物、3 個設定檔"]:["n這不是桌面寵物的備份檔，或檔案已經損壞","n沒有改動任何設定"]);draw()}
+ if(b.id=="ok")$("sum").textContent="這是外觀樣品，還不會真的"+(ex?"匯出。":"匯入。")});
+const D=$("drop");for(const e of["dragover","drop"])document.addEventListener(e,x=>x.preventDefault());D.addEventListener("dragover",()=>D.classList.add("over"));D.addEventListener("dragleave",()=>D.classList.remove("over"));D.addEventListener("drop",e=>{D.classList.remove("over");picked(e.dataTransfer.files)});
+document.addEventListener("keydown",e=>{if(e.key=="Escape")send("close")});draw();
+}</script>
+</body></html>
