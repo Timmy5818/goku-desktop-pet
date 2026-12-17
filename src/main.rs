@@ -583,7 +583,7 @@ fn main() {
             return;
         }
         Some("--settings-preview") => {
-            settings_window::preview();
+            settings_window::preview(args.get(1).map_or("", String::as_str));
             return;
         }
         Some("--snapshot") => {

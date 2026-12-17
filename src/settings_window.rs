@@ -26,6 +26,15 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/html; charset=utf-8",
             include_bytes!("../ui/settings.html"),
         ),
+        "/lines" => (
+            "text/html; charset=utf-8",
+            include_bytes!("../ui/lines.html"),
+        ),
+        "/app.css" => ("text/css; charset=utf-8", include_bytes!("../ui/app.css")),
+        "/app.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/app.js"),
+        ),
         "/img/icon.png" => ("image/png", include_bytes!("../assets/ui/icon.png")),
         "/img/working.webp" => ("image/webp", include_bytes!("../assets/ui/working.webp")),
         "/img/happy.webp" => ("image/webp", include_bytes!("../assets/ui/happy.webp")),
@@ -113,22 +122,39 @@ fn place_traffic_lights(w: &Window) {
     }
 }
 
+enum Event {
+    Drag(WindowId),
+    /// 編輯某個狀態的台詞
+    Lines(String),
+}
+
+struct Page {
+    view: WebView,
+    window: Window,
+}
+
 pub struct Preview {
-    proxy: EventLoopProxy<()>,
-    open: Option<(WebView, Window)>,
+    proxy: EventLoopProxy<Event>,
+    pages: Vec<Page>,
+    /// 已經打開的台詞視窗
+    lines: Option<WindowId>,
+    start: String,
     /// 瀏覽元件的暫存資料；不指定的話 Windows 會放在程式旁邊
     context: WebContext,
 }
 
-impl ApplicationHandler<()> for Preview {
-    fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.open.is_some() {
-            return;
-        }
+impl Preview {
+    fn open(
+        &mut self,
+        el: &ActiveEventLoop,
+        path: &str,
+        title: &str,
+        size: (f64, f64),
+    ) -> WindowId {
         let attr = Window::default_attributes()
-            .with_title("設定")
-            .with_inner_size(LogicalSize::new(980.0, 700.0))
-            .with_min_inner_size(LogicalSize::new(760.0, 520.0));
+            .with_title(title)
+            .with_inner_size(LogicalSize::new(size.0, size.1))
+            .with_min_inner_size(LogicalSize::new(720.0, 520.0));
         #[cfg(target_os = "macos")]
         let attr = {
             use winit::platform::macos::WindowAttributesExtMacOS;
@@ -142,8 +168,10 @@ impl ApplicationHandler<()> for Preview {
             attr.with_window_icon(winit::window::Icon::from_resource(1, None).ok())
         };
         let window = el.create_window(attr).expect("無法建立設定視窗");
-        let proxy = self.proxy.clone();
-        let b = WebViewBuilder::new_with_web_context(&mut self.context)
+        let (id, proxy) = (window.id(), self.proxy.clone());
+        // 要用 as_child：build() 會換掉 winit 的內容層，切換視窗時 winit 就會當掉
+        let view = WebViewBuilder::new_with_web_context(&mut self.context)
+            .with_bounds(full(window.inner_size()))
             .with_custom_protocol("goku".into(), |_, req| {
                 let (code, kind, body) = asset(req.uri().path())
                     .map_or((404, "text/plain", &b""[..]), |(k, b)| (200, k, b));
@@ -155,43 +183,88 @@ impl ApplicationHandler<()> for Preview {
             })
             .with_navigation_handler(|url| url.starts_with(HOME)) // 不離開自己的頁面
             .with_ipc_handler(move |m| {
-                if m.body() == "drag" {
-                    let _ = proxy.send_event(());
-                }
+                let event = match m.body().split_once(':') {
+                    None if m.body() == "drag" => Event::Drag(id),
+                    Some(("lines", state)) => Event::Lines(state.to_owned()),
+                    _ => return,
+                };
+                let _ = proxy.send_event(event);
             })
-            .with_url(HOME);
-        // 要用 as_child：build() 會換掉 winit 的內容層，切換視窗時 winit 就會當掉
-        let view = b
-            .with_bounds(full(window.inner_size()))
+            .with_url(format!("{HOME}{path}"))
             .build_as_child(&window)
             .expect("無法載入設定畫面");
         #[cfg(target_os = "macos")]
         place_traffic_lights(&window);
         window.focus_window();
-        self.open = Some((view, window));
+        self.pages.push(Page { view, window });
+        id
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
-        if let Some((_, w)) = &self.open {
-            let _ = w.drag_window();
+    fn page(&self, id: WindowId) -> Option<&Page> {
+        self.pages.iter().find(|p| p.window.id() == id)
+    }
+
+    fn open_lines(&mut self, el: &ActiveEventLoop, state: &str) {
+        let Some(state) = crate::state::State::from_key(state).map(crate::state::State::key) else {
+            return; // 樣品裡的自訂狀態還沒有台詞
+        };
+        let path = format!("lines#{state}");
+        if let Some(p) = self.lines.and_then(|id| self.page(id)) {
+            let _ = p
+                .view
+                .evaluate_script(&format!("location.hash='{state}';location.reload()"));
+            p.window.focus_window();
+        } else {
+            self.lines = Some(self.open(el, &path, "台詞", (860.0, 640.0)));
+        }
+    }
+}
+
+impl ApplicationHandler<Event> for Preview {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if !self.pages.is_empty() {
+            return;
+        }
+        if self.start.is_empty() {
+            self.open(el, "", "設定", (980.0, 700.0));
+        } else {
+            let state = self.start.clone();
+            self.open_lines(el, &state);
         }
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+    fn user_event(&mut self, el: &ActiveEventLoop, e: Event) {
         match e {
-            WindowEvent::CloseRequested => el.exit(),
+            Event::Drag(id) => {
+                if let Some(p) = self.page(id) {
+                    let _ = p.window.drag_window();
+                }
+            }
+            Event::Lines(state) => self.open_lines(el, &state),
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, e: WindowEvent) {
+        match e {
+            WindowEvent::CloseRequested => {
+                self.pages.retain(|p| p.window.id() != id);
+                self.lines = self.lines.filter(|l| *l != id);
+                if self.pages.is_empty() {
+                    el.exit();
+                }
+            }
             WindowEvent::Resized(size) => {
-                if let Some((v, _w)) = &self.open {
-                    let _ = v.set_bounds(full(size));
+                if let Some(p) = self.page(id) {
+                    let _ = p.view.set_bounds(full(size));
                     #[cfg(target_os = "macos")]
-                    place_traffic_lights(_w); // 系統改大小時會把按鈕放回原位
+                    place_traffic_lights(&p.window); // 系統改大小時會把按鈕放回原位
                 }
             }
             // 切換視窗或深淺色時，系統也可能重排按鈕
             #[cfg(target_os = "macos")]
             WindowEvent::Focused(_) | WindowEvent::ThemeChanged(_) => {
-                if let Some((_, w)) = &self.open {
-                    place_traffic_lights(w);
+                if let Some(p) = self.page(id) {
+                    place_traffic_lights(&p.window);
                 }
             }
             _ => {}
@@ -199,13 +272,16 @@ impl ApplicationHandler<()> for Preview {
     }
 }
 
-pub fn preview() {
-    let el = winit::event_loop::EventLoop::<()>::with_user_event()
+/// `start` 是空字串就開設定，是狀態名稱就直接開那個狀態的台詞視窗
+pub fn preview(start: &str) {
+    let el = winit::event_loop::EventLoop::<Event>::with_user_event()
         .build()
         .expect("無法啟動事件迴圈");
     let mut p = Preview {
         proxy: el.create_proxy(),
-        open: None,
+        pages: Vec::new(),
+        lines: None,
+        start: start.to_owned(),
         context: WebContext::new(Some(crate::settings::dir().join("webview"))),
     };
     el.run_app(&mut p).expect("設定視窗異常結束");
