@@ -82,11 +82,16 @@ const C=[["悟空",0],["悟空（站立）","idle"],["悟空（歡呼）","happy
 const A=[["Claude Code","claude-code",0,1,"run","正在工作"],["Codex","codex",0,0,"dim","這台電腦沒有找到"],["GitHub Copilot","copilot",0,0,"dim","這台電腦沒有找到"],["Google Antigravity","antigravity",0,1,"ok","已連動"]];
 const CU=[{id:1,n:"我的本機模型",on:1,w:0,u:"http://localhost:11434/v1"}];let cid=1,sure=0;
 function nav(){$("nav").innerHTML=N.map(k=>`<button role="tab" ${k=="chat"?"disabled":`data-t="${k}"`} aria-selected="${k==tab}">${svg(I[k])}${t(TI[k])}${k=="chat"?`<small>${t(8)}</small>`:""}</button>`).join("");$("lname").textContent=t(0)}
+// 放不下的收進右邊的「»」（macOS 工具列的做法），用系統的選單挑，數量再多也不會擠出邊界
+const tabBtn=(a,k,on,ic,n,w=78)=>`<button role="tab" data-${a}="${k}" aria-selected="${on}" style="width:${w}px" title="${esc(n)}"><i>${ic}</i><span>${esc(n)}</span></button>`;
+function fit(all,now,w,fixed){const b=$("bar"),c=getComputedStyle(b),room=Math.floor((b.clientWidth-parseFloat(c.paddingLeft)-parseFloat(c.paddingRight)+4)/(w+4))-fixed;
+ if(all.length<=room)return[all,[]];const n=Math.max(1,room-1),show=all.slice(0,n),x=all.indexOf(now);if(x>=n)show[n-1]=now;return[show,all.filter(k=>!show.includes(k))]}
+const more=(list,name,a)=>list.length?`<span class="more" title="其他 ${list.length} 個"><i>»</i><span>其他 ${list.length} 個</span><select data-more="${a}" aria-label="其他 ${list.length} 個"><option value="" hidden></option>${list.map(k=>`<option value="${k}">${esc(name(k))}</option>`).join("")}</select></span>`:"";
 function bar(){const b=$("bar");
- if(tab=="who")b.innerHTML=`<button role="tab" data-s="all" aria-selected="${cur=="all"}"><i>${svg('<rect x="4" y="4" width="7" height="7" rx="1.500"/><rect x="13" y="4" width="7" height="7" rx="1.500"/><rect x="4" y="13" width="7" height="7" rx="1.500"/><rect x="13" y="13" width="7" height="7" rx="1.500"/>')}</i>${{zh:"總覽",ja:"概要",en:"Overview"}[lg]}</button>`+Object.keys(S).map(k=>`<button role="tab" data-s="${k}" aria-selected="${k==cur}"><i>${svg(SI[k]||SI.c)}</i>${nm(k)}</button>`).join("")+`<button id="adds"><i>${svg('<path d="M12 6v12M6 12h12"/>')}</i>${t(15)}</button>`;
- else if(tab=="look")b.innerHTML=SCR.map(({name:n},i)=>`<button role="tab" data-m="${i}" aria-selected="${i==mon}" style="width:112px"><i>${svg(I.look)}</i>${n}</button>`).join("");
+ if(tab=="who"){const[show,rest]=fit(Object.keys(S),cur,78,2);b.innerHTML=tabBtn("s","all",cur=="all",svg('<rect x="4" y="4" width="7" height="7" rx="1.500"/><rect x="13" y="4" width="7" height="7" rx="1.500"/><rect x="4" y="13" width="7" height="7" rx="1.500"/><rect x="13" y="13" width="7" height="7" rx="1.500"/>'),{zh:"總覽",ja:"概要",en:"Overview"}[lg])+show.map(k=>tabBtn("s",k,k==cur,svg(SI[k]||SI.c),nm(k))).join("")+more(rest,nm,"s")+`<button id="adds"><i>${svg('<path d="M12 6v12M6 12h12"/>')}</i><span>${t(15)}</span></button>`}
+ else if(tab=="look"){const ids=SCR.map((_,i)=>i),[show,rest]=fit(ids,mon,112,0);b.innerHTML=show.map(i=>tabBtn("m",i,i==mon,svg(I.look),SCR[i].name,112)).join("")+more(rest,i=>SCR[i].name,"m")}
  else b.innerHTML=`<h1>${t(TI[tab])}</h1>`}
-const remain=()=>Object.keys(S).map(k=>[nm(k),S[k].g.filter(g=>!T.find(t=>t[0]==g)[3]).map(g=>T.find(t=>t[0]==g)[1])]).filter(x=>x[1].length);
+const remain=()=>Object.keys(S).map(k=>[esc(nm(k)),S[k].g.filter(g=>!T.find(t=>t[0]==g)[3]).map(g=>T.find(t=>t[0]==g)[1])]).filter(x=>x[1].length);
 function ai(){$("aiic").innerHTML=svg(I.ai);$("aibody").hidden=!aion;
  const li=a=>`<ul class="eg" style="padding:3px 0 0 18px">${a.map(x=>`<li>${x}</li>`).join("")}</ul>`,rest=li(remain().map(([n,t])=>`<b>${n}</b>：${t.join("、")}`));
  $("aiwhy").innerHTML=aion?`<b>開啟時</b>${li(["AI 思考、用工具、等你回覆、做完時，人物會換動作","會在你勾選的 AI 工具裡加上通知，不會讀取對話內容"])}<b style="display:block;margin-top:9px">如果關掉，只剩這些反應</b>${rest}`:`<b>目前關閉，人物只剩這些反應</b>${rest}<p class="dim" style="margin-top:9px">已經加到 AI 工具裡的通知會全部移除。勾選紀錄會留著，重新打開就恢復。</p>`;$("ailist").innerHTML=A.map((a,i)=>`<div class="r"><span class="ic l"><img src="logo/${a[1]}.svg" alt=""></span><div class="g"><b>${a[0]}</b><p class="dim"><span class="${a[3]?a[4]:"dim"}">${a[3]&&a[4]=="dim"?"已勾選，安裝後就會生效":a[3]||a[4]=="dim"?a[5]:"沒有連動"}</span></p></div><input class="sw" type="checkbox" data-a="${i}" ${a[3]?"checked":""} aria-label="連動 ${a[0]}"></div>`).join("")+`<div class="r dim">${[...A.map(a=>a[3]),...CU.map(c=>c.on)].some(Boolean)?"其中一個在工作，人物就會跟著工作；全部做完才會慶祝。":"一個都沒開：人物只會單純顯示，不會跟著任何 AI 切換。"}</div>`;
@@ -96,13 +101,13 @@ const child=(w,k)=>send(`${w}:${k},${encodeURIComponent(nm(k)).replace(/'/g,"%27
 const when=k=>{const a=S[k].g.filter(live).map(g=>T.find(t=>t[0]==g)[1]);return a.join("、")||(S[k].g.length?`<span class="off">AI 連動已關閉，不會出現</span>`:"只有手動指定時")};
 function who(){const ov=cur=="all";$("over").hidden=!ov;$("one").hidden=ov;
  $("prio").textContent="依這個順序決定："+(aion?["手動指定","等你回覆","AI 工作中","AI 剛做完"]:["手動指定"]).concat(["開啟某個程式","排程",aion?"電腦沒人用、太久沒用 AI":"電腦沒人用","平常"]).join(" → ");
- if(ov){$("grid").innerHTML=Object.keys(S).map(k=>`<button data-s="${k}"><img src="${thumb(C[pick[k]||0][1]||key(k))}" alt=""><span><b>${nm(k)}</b><span class="dim">${C[pick[k]||0][0]}<br>${when(k)}</span></span></button>`).join("")+`<button class="add" id="adds2">＋ 新增自訂狀態</button>`;return}
+ if(ov){$("grid").innerHTML=Object.keys(S).map(k=>`<button data-s="${k}"><img src="${thumb(C[pick[k]||0][1]||key(k))}" alt=""><span><b>${esc(nm(k))}</b><span class="dim">${C[pick[k]||0][0]}<br>${when(k)}</span></span></button>`).join("")+`<button class="add" id="adds2">＋ 新增自訂狀態</button>`;return}
  const p=pick[cur]||0,src=img(C[p][1]||key(cur));$("big").src=src;$("big").alt=nm(cur);$("info").textContent="800×800　48 格　"+({sleeping:"4.8",idle:"3.4",waiting:"3.4"}[key(cur)]||"3.0")+" 秒";
  $("chars").innerHTML=C.map((c,i)=>`<button data-p="${i}" aria-pressed="${i==p}"><img src="${thumb(c[1]||key(cur))}" alt="">${c[0]}</button>`).join("")+`<button class="add" id="open">${svg('<path d="M12 5v14M5 12h14"/>')}匯入…</button>`;
  const on=T.filter(t=>S[cur].g.includes(t[0])),act=on.filter(t=>live(t[0])),dead=on.filter(t=>!live(t[0]));
  $("trig").innerHTML=`${act.length?`<ul class="eg">${act.flatMap(t=>t[2].map(x=>`<li>${x}</li>`)).join("")}</ul>`:`<p class="r dim">${dead.length?"AI 連動已關閉，目前不會自動出現。":"目前沒有設定，只有從選單手動指定時才會出現。"}</p>`}<div class="r"><div class="g"><b>顯示時機</b><p class="dim">${act.map(t=>t[1]).join("、")||"沒有設定"}${dead.length?`<br>AI 連動已關閉，暫時沒有作用：${dead.map(t=>t[1]).join("、")}`:""}</p></div><button class="btn" id="when">調整…</button></div>`;
  const n={working:2,happy:2,idle:4}[cur]||1;$("say").innerHTML=`<div class="r"><div class="g"><b>${n} 句台詞</b><p class="dim">顯示時會隨機挑一句。內容、字型、大小、顏色都能改。</p></div><button class="btn" data-say="${cur}">編輯台詞…</button></div>`;
- $("del").innerHTML=S[cur].i>13||S[cur].n?`<div style="text-align:right;margin-top:14px"><button class="btn" id="rm" style="color:var(--bad)">刪除這個狀態…</button></div>`:""}
+ $("del").innerHTML=cur[0]=="c"?`<h2>自訂狀態</h2><div class="card"><div class="r"><b class="g">名稱</b><input type="text" id="sname" maxlength="20" value="${esc(nm(cur))}" aria-label="狀態名稱"></div><div class="r end"><button class="btn" id="rm" style="color:var(--bad)">刪除這個狀態…</button></div></div>`:"";}
 const SCR=window.SCREENS?.length?window.SCREENS:[{name:"主螢幕",w:2560,h:1440}];
 const wall=()=>{const w=$("wall");w.hidden=true;w.onload=()=>w.hidden=false;w.src=`wallpaper/${mon}`};
 let px=1,py=1,mon=0;
@@ -119,14 +124,14 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)r
  else if(d.t)go(d.t);else if(d.s){cur=d.s;$("body").scrollTop=0;bar();who()}else if(d.m){mon=+d.m;bar();wall();look()}else if(d.p){pick[cur]=+d.p;who()}
  else if(d.l){sys=d.l=="sys";lg=sys?"zh":d.l;langs();nav();bar();who()}
  else if(d.w){CU[+d.w[0]].w=+d.w[1];ai()}else if(b.id=="addc"){CU.push({id:++cid,n:"新的連動",on:1,w:1,u:""});sure=0;ai();$("addc").scrollIntoView({block:"nearest"})}
- else if(b.id=="adds"||b.id=="adds2"){const k="c"+Date.now();S[k]={n:"自訂 "+(Object.keys(S).length-4),g:[],k:"idle"};cur=k;bar();who()}
+ else if(b.id=="adds"||b.id=="adds2"){const k="c"+Date.now()+Object.keys(S).length;let i=1;while(Object.keys(S).some(x=>nm(x)=="自訂 "+i))i++;S[k]={n:"自訂 "+i,g:[],k:"idle"};cur=k;bar();who()}
  else if(b.id=="rm"){delete S[cur];cur="all";bar();who()}
  else if(b.id=="open")child("import",cur);
  else if(b.id=="openall")send("import:pack");
  else if(b.id=="pnew")$("prof").add(new Option("新設定檔 "+$("prof").length,"",1,1));
  else if(d.x){px=+d.x;py=1;$("auto").checked=px==1;look()}
  else if(q.className=="seg"){all("button",q).forEach(x=>x.ariaPressed=x==b);if(q.id=="lev")look();}});
-document.addEventListener("change",e=>{const x=e.target,d=x.dataset;if(d.a){A[d.a][3]=x.checked;ai()}if(d.c){CU[d.c].on=x.checked;ai()}if(x.id=="auto")look();if(x.id=="aion"){aion=x.checked;ai();who()}});
+document.addEventListener("change",e=>{const x=e.target,d=x.dataset;if(d.more&&x.value!==""){if(d.more=="s"){cur=x.value;$("body").scrollTop=0;bar();who()}else{mon=+x.value;bar();wall();look()}return}if(x.id=="sname"){S[cur].n=x.value.trim()||nm(cur);bar();who();return}if(d.a){A[d.a][3]=x.checked;ai()}if(d.c){CU[d.c].on=x.checked;ai()}if(x.id=="auto")look();if(x.id=="aion"){aion=x.checked;ai();who()}});
 for(const i of["size","opa"])$(i).addEventListener("input",look);
 document.addEventListener("input",e=>{const x=e.target,d=x.dataset;if(d.n)CU[d.n].n=x.value;if(d.u)CU[d.u].u=x.value});
 let g=null;const pet=$("pet"),lim=v=>Math.max(0,Math.min(1,v));
@@ -134,6 +139,6 @@ pet.addEventListener("pointerdown",e=>{if($("lock").checked)return;pet.setPointe
 pet.addEventListener("pointermove",e=>{if(!g)return;const d=$("desk"),z=pet.offsetWidth;$("auto").checked=false;px=lim((e.clientX-g[0])/(d.clientWidth-z));py=lim((e.clientY-g[1]-d.clientHeight*.04)/(d.clientHeight*.96-z));look()});
 pet.addEventListener("pointerup",()=>g=null);
 pet.addEventListener("keydown",e=>{const m={ArrowLeft:[-.03,0],ArrowRight:[.03,0],ArrowUp:[0,-.03],ArrowDown:[0,.03]}[e.key];if(!m||$("lock").checked)return;e.preventDefault();$("auto").checked=false;px=lim(px+m[0]);py=lim(py+m[1]);look()});
-addEventListener("resize",()=>tab=="look"&&look());ai();who();langs();go("misc");wall();glass();
+addEventListener("resize",()=>{bar();if(tab=="look")look()});ai();who();langs();go("misc");wall();glass();
 }</script>
 </body></html>
