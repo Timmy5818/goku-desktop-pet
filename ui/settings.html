@@ -12,14 +12,15 @@
 <main><div id="bar" class="drag"></div><div id="body">
 
 <section id="ai">
-<h2>AI 工具</h2><div class="card" id="ailist"></div>
+<div class="card"><div class="r"><span class="ic b" id="aiic"></span><div class="g"><b>使用 AI 連動</b><p class="dim">讓人物知道 AI 正在做什麼，跟著換動作。</p></div><input class="sw" type="checkbox" id="aion" checked aria-label="使用 AI 連動"></div><div id="aiwhy" style="padding:10px 12px 12px"></div></div>
+<div id="aibody"><h2>AI 工具</h2><div class="card" id="ailist"></div>
 <details><summary>連動會改動什麼…</summary><p>Claude Code：在 ~/.claude/settings.json 加上通知，原本的設定都保留，修改前先備份。</p><p>Codex：在 ~/.codex/hooks.json 加上通知。第一次要在 Codex 輸入 /hooks 按信任。</p><p>GitHub Copilot：在 ~/.copilot/hooks 放一個獨立檔案。目前支援 Copilot CLI。</p><p>Google Antigravity：在 ~/.gemini/config/hooks.json 加上通知，App、IDE 和指令版共用。</p></details>
-<h2>自訂連動</h2><div id="cust"></div>
+<h2>自訂連動</h2><div id="cust"></div></div>
 </section>
 
 <section id="who" hidden>
 <div id="over"><div class="card"><div class="r"><span class="ic b"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></svg></span><b class="g">設定檔</b><select id="prof" aria-label="設定檔"><option>預設</option><option>上班安靜版</option></select><button class="btn" id="pnew">另存新檔…</button><button class="btn">匯出整套…</button><button class="btn main" id="openall">匯入整套…</button></div></div>
-<h2>所有狀態</h2><div class="grid" id="grid"></div><p class="dim" style="padding:2px 12px">點一下就能修改那個狀態。</p></div>
+<h2>所有狀態</h2><div class="grid" id="grid"></div><p class="dim" style="padding:2px 12px">點一下就能修改那個狀態。</p><h2>同時符合好幾個時機時</h2><div class="card"><p class="r dim" id="prio"></p></div></div>
 <div id="one"><div class="state"><div class="card"><div class="stage" style="border-radius:9px 9px 0 0"><img id="big" alt=""></div><div class="r dim" id="info"></div></div>
 <div><div class="card"><div class="r"><b class="g">使用的角色</b></div><div class="chars" id="chars"></div></div></div></div>
 <h2>什麼時候顯示</h2><div class="card" id="trig"></div>
@@ -28,7 +29,7 @@
 </section>
 
 <section id="look" hidden>
-<div class="card"><div class="desk" id="desk"><div class="w"></div><div id="pet" tabindex="0" role="img" aria-label="人物的位置，可用方向鍵移動"><img src="img/working-thumb.webp" alt=""></div></div>
+<div class="card"><div class="desk" id="desk"><img id="wall" alt="" hidden><div id="pet" tabindex="0" role="img" aria-label="人物的位置，可用方向鍵移動"><img src="img/working-thumb.webp" alt=""></div></div>
 <div class="r"><span class="g dim">拖曳圖上的人物，桌面上的會同步移動</span><span class="seg" id="snap"><button data-x="0">靠左</button><button data-x=".5">置中</button><button data-x="1">靠右</button></span></div></div>
 <h2>外觀</h2><div class="card">
 <div class="r"><b style="width:90px">大小</b><input class="g" id="size" type="range" min="80" max="600" step="10" value="360" aria-label="大小"><span id="so" style="width:44px;text-align:right"></span></div>
@@ -48,7 +49,7 @@
 
 <section id="lang" hidden>
 <h2>介面語言</h2><div class="card" id="langs" role="radiogroup" aria-label="介面語言"></div>
-<h2>台詞</h2><div class="card"><div class="r"><div class="g"><b>漢字標示假名</b><p class="dim">台詞裡寫成 {悟空|ごくう} 的字，上方會顯示假名。</p></div><input class="sw" type="checkbox" checked aria-label="漢字標示假名"></div></div>
+<h2>台詞</h2><div class="card"><div class="r"><div class="g"><b>漢字標示假名</b><p class="dim">打開後，編輯台詞時才能加假名；關掉時只顯示漢字。</p></div><input class="sw" type="checkbox" id="kana" checked aria-label="漢字標示假名"></div></div>
 </section>
 
 <section id="about" hidden>
@@ -59,20 +60,8 @@
 </section>
 </div></main>
 
-<dialog id="imp" aria-labelledby="imph"><div class="dlg">
-<header><div><b id="imph">匯入角色</b><p class="dim" id="impd"></p></div><span class="seg" id="mode"><button>整套</button><button>單一狀態</button></span><button class="btn" data-x>關閉</button></header>
-<div class="drop"><p style="margin-bottom:9px" id="dropt"></p><button class="btn main" id="pickf"></button><p class="dim" style="margin-top:12px">樣品示範　<button class="btn" data-r="1">合格</button> <button class="btn" data-r="0">不合格</button></p><ul class="res" id="res"></ul></div>
-<div id="packs"><h2 style="margin-top:4px">整套要怎麼放</h2><div class="card"><div style="padding:10px 12px 12px"><p>把各狀態的動畫放進同一個資料夾，或壓成一個 ZIP，檔名照這樣取就會自動對好：</p><pre>我的角色/
-  working.webp    工作中
-  happy.webp      開心
-  sleeping.webp   睡著
-  waiting.webp    等待
-  idle.webp       閒置（必要，其他沒給的狀態都用它代替）
-  pet.json        名稱、台詞、自訂狀態、顯示時機（可以不放）</pre></div><div class="r end"><button class="btn">另存範例套件…</button></div></div><h2>每個動畫的規格</h2></div><div class="card spec"><span>項目</span><span>可以接受</span><span>建議</span><b>格式</b><span>動態 WebP、APNG、GIF、靜態 PNG</span><span>動態 WebP</span><b>背景</b><span>必須透明（MP4 沒有透明，不能用）</span><span>透明</span><b>尺寸</b><span>正方形，256～1024</span><span>800×800</span><b>長度</b><span>1～8 秒，最多 120 格</span><span>3～4 秒</span><b>速度</b><span>每秒 8～30 格</span><span>12～16 格</span><b>循環</b><span>頭尾同一個姿勢，才不會跳一下</span><span>完全相同</span><b>檔案大小</b><span>30 MB 以內</span><span>約 10 MB</span></div>
-<h2>用 AI 產生</h2><div class="card"><div class="r"><span class="g">先畫一張全身圖，再讓它動起來，最後去掉綠色背景。</span><span class="seg" id="pseg"><button aria-pressed="true">1 畫圖</button><button>2 變成動畫</button></span></div><div style="padding:6px 12px 12px"><pre id="prompt"></pre></div><div class="r end"><button class="btn">另存範例檔…</button><button class="btn" id="copy">複製提示詞</button></div></div>
-</div></dialog>
-
 <script src="app.js"></script>
+<script src="triggers.js"></script>
 <script>{
 const $=i=>document.getElementById(i),all=(s,r=document)=>[...r.querySelectorAll(s)],img=k=>`img/${k}.webp`,thumb=k=>`img/${k}-thumb.webp`;
 
@@ -80,56 +69,61 @@ const I={ai:'<path d="M9 15l6-6M8 11l-3 3a4 4 0 005.700 5.700l2.800-2.800M16 13l
 const SI={working:'<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.500 19h19"/>',happy:'<circle cx="12" cy="12" r="9"/><path d="M8 14c1.500 3 6.500 3 8 0M9 9.500v.01M15 9.500v.01"/>',sleeping:'<path d="M20 14A8.500 8.500 0 1110 4a7 7 0 0010 10z"/>',waiting:'<path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/>',idle:'<path d="M5 9h11v6a4 4 0 01-4 4H9a4 4 0 01-4-4zM16 10h2a2.500 2.500 0 010 5h-2M8 3v2M12 3v2"/>',c1:'<path d="M9 18h6M10 21h4M8.500 15A6 6 0 1115.500 15c-.6.6-.8 1.200-.8 2H9.300c0-.8-.2-1.400-.8-2z"/>',c:'<path d="M12 4l2.300 5 5.200.6-3.900 3.600 1.100 5.300L12 15.800l-4.700 2.700 1.100-5.300L4.500 9.600 9.700 9z"/>'};
 const L={zh:["繁體中文","AI 連動","人物與狀態","外觀與位置","一般","語言","關於","聊天","第二階段","工作中","開心","睡著","等待","閒置","思考中","新增"],ja:["日本語","AI 連携","キャラクターと状態","外観と位置","一般","言語","このアプリについて","チャット","第2段階","作業中","うれしい","睡眠中","待機中","ひま","考え中","追加"],en:["English","AI connections","Characters","Appearance","General","Language","About","Chat","Phase 2","Working","Happy","Asleep","Waiting","Idle","Thinking","Add"]};
 const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-let lg="zh",tab="ai",cur="all",drop=false,sys=false;const t=i=>L[lg][i],svg=(p,c="")=>`<svg viewBox="0 0 24 24" ${c}>${p}</svg>`;
+let lg="zh",tab="ai",cur="all",sys=false;const t=i=>L[lg][i],svg=(p,c="")=>`<svg viewBox="0 0 24 24" ${c}>${p}</svg>`;
 const N=["ai","who","look","misc","lang","about","chat"];
-const S={working:{i:9,g:["think","tool"]},happy:{i:10,g:["done","free"]},sleeping:{i:11,g:["idle"]},waiting:{i:12,g:["ask"]},idle:{i:13,g:[]},c1:{i:14,g:[],k:"waiting"}};
+const S={working:{i:9,g:["think","tool"]},happy:{i:10,g:["done","free"]},sleeping:{i:11,g:["idle","away","time"]},waiting:{i:12,g:["ask"]},idle:{i:13,g:[]},c1:{i:14,g:[],k:"waiting"}};
 const nm=k=>S[k].n||t(S[k].i),key=k=>S[k].k||k;
-const T=[["think","AI 思考、產生訊息",["你送出問題，AI 還在想","AI 正在打字回覆你"]],["tool","AI 使用工具",["AI 在讀檔案、改程式","AI 在執行指令或上網查資料"]],["ask","等你同意或回覆",["AI 問你能不能執行指令","AI 有問題要你回答"]],["done","剛做完",["AI 回覆完，任務剛結束"]],["free","平常沒工作",["沒有任何 AI 在跑"]],["idle","太久沒工作",["離上次 AI 工作已經過了一段時間"]]];
+let aion=true;const live=g=>aion||!T.find(t=>t[0]==g)[3];
+const X={working:{app:[],time:[]},happy:{app:[],time:[]},sleeping:{app:[],time:[{d:0,a:"23:30",b:"07:00"}]},waiting:{app:[],time:[]},idle:{app:[],time:[]},c1:{app:[],time:[]}};let away=15,front=0;
+const ext=k=>X[k]??={app:[],time:[]};
 const C=[["悟空",0],["悟空（站立）","idle"],["悟空（歡呼）","happy"]],pick={};let slp=30,dn=8;
 const A=[["Claude Code","claude-code",0,1,"run","正在工作"],["Codex","codex",0,0,"dim","這台電腦沒有找到"],["GitHub Copilot","copilot",0,0,"dim","這台電腦沒有找到"],["Google Antigravity","antigravity",0,1,"ok","已連動"]];
 const CU=[{id:1,n:"我的本機模型",on:1,w:0,u:"http://localhost:11434/v1"}];let cid=1,sure=0;
 function nav(){$("nav").innerHTML=N.map((k,i)=>`<button role="tab" ${k=="chat"?"disabled":`data-t="${k}"`} aria-selected="${k==tab}">${svg(I[k])}${t(i+1)}${k=="chat"?`<small>${t(8)}</small>`:""}</button>`).join("");$("lname").textContent=t(0)}
 function bar(){const b=$("bar");
  if(tab=="who")b.innerHTML=`<button role="tab" data-s="all" aria-selected="${cur=="all"}"><i>${svg('<rect x="4" y="4" width="7" height="7" rx="1.500"/><rect x="13" y="4" width="7" height="7" rx="1.500"/><rect x="4" y="13" width="7" height="7" rx="1.500"/><rect x="13" y="13" width="7" height="7" rx="1.500"/>')}</i>${{zh:"總覽",ja:"概要",en:"Overview"}[lg]}</button>`+Object.keys(S).map(k=>`<button role="tab" data-s="${k}" aria-selected="${k==cur}"><i>${svg(SI[k]||SI.c)}</i>${nm(k)}</button>`).join("")+`<button id="adds"><i>${svg('<path d="M12 6v12M6 12h12"/>')}</i>${t(15)}</button>`;
- else if(tab=="look")b.innerHTML=["ROG PG279Q","Remote"].map((n,i)=>`<button role="tab" data-m="${i}" aria-selected="${i==mon}" style="width:104px"><i>${svg(I.look)}</i>${n}</button>`).join("");
+ else if(tab=="look")b.innerHTML=SCR.map(({name:n},i)=>`<button role="tab" data-m="${i}" aria-selected="${i==mon}" style="width:112px"><i>${svg(I.look)}</i>${n}</button>`).join("");
  else b.innerHTML=`<h1>${t(N.indexOf(tab)+1)}</h1>`}
-function ai(){$("ailist").innerHTML=A.map((a,i)=>`<div class="r"><span class="ic l"><img src="logo/${a[1]}.svg" alt=""></span><div class="g"><b>${a[0]}</b><p class="dim"><span class="${a[3]?a[4]:"dim"}">${a[3]&&a[4]=="dim"?"已勾選，安裝後就會生效":a[3]||a[4]=="dim"?a[5]:"沒有連動"}</span></p></div><input class="sw" type="checkbox" data-a="${i}" ${a[3]?"checked":""} aria-label="連動 ${a[0]}"></div>`).join("")+`<div class="r dim">${[...A.map(a=>a[3]),...CU.map(c=>c.on)].some(Boolean)?"其中一個在工作，人物就會跟著工作；全部做完才會慶祝。":"一個都沒開：人物只會單純顯示，不會跟著任何 AI 切換。"}</div>`;
+const remain=()=>Object.keys(S).map(k=>[nm(k),S[k].g.filter(g=>!T.find(t=>t[0]==g)[3]).map(g=>T.find(t=>t[0]==g)[1])]).filter(x=>x[1].length);
+function ai(){$("aiic").innerHTML=svg(I.ai);$("aibody").hidden=!aion;
+ const li=a=>`<ul class="eg" style="padding:3px 0 0 18px">${a.map(x=>`<li>${x}</li>`).join("")}</ul>`,rest=li(remain().map(([n,t])=>`<b>${n}</b>：${t.join("、")}`));
+ $("aiwhy").innerHTML=aion?`<b>開啟時</b>${li(["AI 思考、用工具、等你回覆、做完時，人物會換動作","會在你勾選的 AI 工具裡加上通知，不會讀取對話內容"])}<b style="display:block;margin-top:9px">如果關掉，只剩這些反應</b>${rest}`:`<b>目前關閉，人物只剩這些反應</b>${rest}<p class="dim" style="margin-top:9px">已經加到 AI 工具裡的通知會全部移除。勾選紀錄會留著，重新打開就恢復。</p>`;$("ailist").innerHTML=A.map((a,i)=>`<div class="r"><span class="ic l"><img src="logo/${a[1]}.svg" alt=""></span><div class="g"><b>${a[0]}</b><p class="dim"><span class="${a[3]?a[4]:"dim"}">${a[3]&&a[4]=="dim"?"已勾選，安裝後就會生效":a[3]||a[4]=="dim"?a[5]:"沒有連動"}</span></p></div><input class="sw" type="checkbox" data-a="${i}" ${a[3]?"checked":""} aria-label="連動 ${a[0]}"></div>`).join("")+`<div class="r dim">${[...A.map(a=>a[3]),...CU.map(c=>c.on)].some(Boolean)?"其中一個在工作，人物就會跟著工作；全部做完才會慶祝。":"一個都沒開：人物只會單純顯示，不會跟著任何 AI 切換。"}</div>`;
  $("cust").innerHTML=CU.map((c,i)=>`<div class="card"><div class="r"><span class="ic t">${svg(I.ai)}</span><div class="g"><input type="text" data-n="${i}" value="${esc(c.n)}" aria-label="名稱"></div><input class="sw" type="checkbox" data-c="${i}" ${c.on?"checked":""} aria-label="連動 ${esc(c.n)}"></div><div class="r"><b class="g">連動方式</b><span class="seg"><button data-w="${i}0" aria-pressed="${!c.w}">AI API 轉接</button><button data-w="${i}1" aria-pressed="${!!c.w}">執行指令</button></span></div>${c.w?`<div style="padding:10px 12px 12px"><p class="dim">任何程式在開始和結束時，各執行一行就行：</p><pre>goku-pet --state working --from custom-${c.id}
 goku-pet --state done --from custom-${c.id}</pre></div>`:`<div class="r"><b style="width:120px">原本的 API 網址</b><input class="g" type="text" data-u="${i}" value="${esc(c.u)}" placeholder="http://localhost:11434/v1" aria-label="API 網址"></div><div style="padding:10px 12px 12px"><p class="dim">把你的聊天軟體改成連這個網址，人物就知道 AI 正在回覆。只在這台電腦裡轉送，不會記下內容或金鑰。</p><pre>http://127.0.0.1:47821/${c.id}/v1</pre></div>`}<div class="r end">${sure==c.id?`<span class="g" style="color:var(--bad)">刪掉後，原本連到這裡的軟體就不會再通知人物。</span><button class="btn" data-no>取消</button><button class="btn" data-rm="${i}" style="background:var(--bad);color:light-dark(#fff,#1d1d1f)">確定刪除</button>`:`<button class="btn" data-rm="${i}" style="color:var(--bad)">刪除…</button>`}</div></div>`).join("")+(CU.length?"":`<div class="card"><p class="r dim">還沒有自訂連動。其他 AI 軟體也能用這個方式通知人物。</p></div>`)+`<div style="text-align:right"><button class="btn" id="addc">新增自訂連動…</button></div>`}
-const when=k=>S[k].g.map(g=>T.find(t=>t[0]==g)[1]).join("、")||"只有手動指定時";
+const child=(w,k)=>send(`${w}:${k},${encodeURIComponent(nm(k)).replace(/'/g,"%27")}${w=="lines"&&!$("kana").checked?",nokana":""}`);
+const when=k=>{const a=S[k].g.filter(live).map(g=>T.find(t=>t[0]==g)[1]);return a.join("、")||(S[k].g.length?`<span class="off">AI 連動已關閉，不會出現</span>`:"只有手動指定時")};
 function who(){const ov=cur=="all";$("over").hidden=!ov;$("one").hidden=ov;
+ $("prio").textContent="依這個順序決定："+(aion?["手動指定","等你回覆","AI 工作中","AI 剛做完"]:["手動指定"]).concat(["開啟某個程式","排程",aion?"電腦沒人用、太久沒用 AI":"電腦沒人用","平常"]).join(" → ");
  if(ov){$("grid").innerHTML=Object.keys(S).map(k=>`<button data-s="${k}"><img src="${thumb(C[pick[k]||0][1]||key(k))}" alt=""><span><b>${nm(k)}</b><span class="dim">${C[pick[k]||0][0]}<br>${when(k)}</span></span></button>`).join("")+`<button class="add" id="adds2">＋ 新增自訂狀態</button>`;return}
  const p=pick[cur]||0,src=img(C[p][1]||key(cur));$("big").src=src;$("big").alt=nm(cur);$("info").textContent="800×800　48 格　"+({sleeping:"4.8",idle:"3.4",waiting:"3.4"}[key(cur)]||"3.0")+" 秒";
  $("chars").innerHTML=C.map((c,i)=>`<button data-p="${i}" aria-pressed="${i==p}"><img src="${thumb(c[1]||key(cur))}" alt="">${c[0]}</button>`).join("")+`<button class="add" id="open">${svg('<path d="M12 5v14M5 12h14"/>')}匯入…</button>`;
- const g=S[cur].g,on=T.filter(t=>g.includes(t[0]));
- $("trig").innerHTML=`<div>${on.length?`<ul class="eg">${on.flatMap(t=>t[2].map(x=>`<li>${x}</li>`)).join("")}</ul>`:'<p class="r dim">目前沒有設定，只有從選單手動指定時才會出現。</p>'}</div><div class="r"><b class="g">顯示時機</b><div class="dd"><button id="ddb" aria-haspopup="true" aria-expanded="${drop}"><span>${on.map(t=>t[1]).join("、")||"沒有設定"}</span>${svg('<path d="M6 9l6 6 6-6"/>')}</button><div class="pop" role="menu" ${drop?"":"hidden"}>${T.map(([k,n])=>{const o=Object.keys(S).find(x=>x!=cur&&S[x].g.includes(k));return`<div><button role="menuitemcheckbox" data-g="${k}" aria-checked="${g.includes(k)}" ${o?"disabled":""}>${svg('<path d="M5 13l4 4L19 7"/>')}<span>${n}${o?`<br><span class="taken">已經套用在「${nm(o)}」</span>`:""}</span></button>${o?`<button class="go" data-s="${o}" style="margin:-4px 0 5px 28px">前往「${nm(o)}」取消勾選</button>`:""}</div>`}).join("")}</div></div></div>`+(g.includes("idle")?`<div class="r"><b class="g">多久沒工作才顯示</b><input class="n" type="text" inputmode="numeric" id="slp" value="${slp}" aria-label="分鐘"><span>分鐘</span></div>`:"")+(g.includes("done")?`<div class="r"><b class="g">做完後顯示多久</b><input class="n" type="text" inputmode="numeric" id="dn" value="${dn}" aria-label="秒"><span>秒</span></div>`:"");
+ const on=T.filter(t=>S[cur].g.includes(t[0])),act=on.filter(t=>live(t[0])),dead=on.filter(t=>!live(t[0]));
+ $("trig").innerHTML=`${act.length?`<ul class="eg">${act.flatMap(t=>t[2].map(x=>`<li>${x}</li>`)).join("")}</ul>`:`<p class="r dim">${dead.length?"AI 連動已關閉，目前不會自動出現。":"目前沒有設定，只有從選單手動指定時才會出現。"}</p>`}<div class="r"><div class="g"><b>顯示時機</b><p class="dim">${act.map(t=>t[1]).join("、")||"沒有設定"}${dead.length?`<br>AI 連動已關閉，暫時沒有作用：${dead.map(t=>t[1]).join("、")}`:""}</p></div><button class="btn" id="when">調整…</button></div>`;
  const n={working:2,happy:2,idle:4}[cur]||1;$("say").innerHTML=`<div class="r"><div class="g"><b>${n} 句台詞</b><p class="dim">顯示時會隨機挑一句。內容、字型、大小、顏色都能改。</p></div><button class="btn" data-say="${cur}">編輯台詞…</button></div>`;
  $("del").innerHTML=S[cur].i>13||S[cur].n?`<div style="text-align:right;margin-top:14px"><button class="btn" id="rm" style="color:var(--bad)">刪除這個狀態…</button></div>`:""}
-let md=0;function mode(m){md=m;all("button",$("mode")).forEach((b,i)=>b.ariaPressed=i==m);$("packs").hidden=!!m;$("res").innerHTML="";$("impd").textContent=m?`只換「${nm(cur)}」的動畫。`:"一次匯入所有狀態，存成新的設定檔。";$("dropt").textContent=m?"把動畫拖到這裡，或":"把資料夾或 ZIP 拖到這裡，或";$("pickf").textContent=m?"選擇檔案…":"選擇資料夾或 ZIP…"}
+const SCR=window.SCREENS?.length?window.SCREENS:[{name:"主螢幕",w:2560,h:1440}];
+const wall=()=>{const w=$("wall");w.hidden=true;w.onload=()=>w.hidden=false;w.src=`wallpaper/${mon}`};
 let px=1,py=1,mon=0;
-function look(){const d=$("desk"),w=d.clientWidth,h=d.clientHeight,z=Math.max(24,$("size").value/1440*h),p=$("pet"),a=$("auto").checked;if(a)px=1;p.style.width=p.style.height=z+"px";p.style.left=px*(w-z)+(a?z*.13-w*.012:0)+"px";p.style.top=h*.04+py*(h*.96-z)+"px";p.style.opacity=$("opa").value/100;p.style.zIndex=all("button",$("lev"))[0].ariaPressed=="true"?3:1;$("so").textContent=$("size").value;$("oo").textContent=$("opa").value+"%"}
+function look(){const d=$("desk"),sc=SCR[mon];d.style.aspectRatio=`${sc.w}/${sc.h}`;d.style.maxWidth=`${300*sc.w/sc.h}px`;const w=d.clientWidth,h=d.clientHeight,z=Math.max(24,$("size").value/sc.h*h),p=$("pet"),a=$("auto").checked;if(a)px=1;p.style.width=p.style.height=z+"px";p.style.left=px*(w-z)+(a?z*.13-w*.012:0)+"px";p.style.top=h*.04+py*(h*.96-z)+"px";p.style.opacity=$("opa").value/100;p.style.zIndex=all("button",$("lev"))[0].ariaPressed=="true"?3:1;$("so").textContent=$("size").value;$("oo").textContent=$("opa").value+"%"}
+// 顯示時機視窗改了什麼，由程式轉交過來
+window.onChild=d=>{for(const k in d.S)if(S[k]){S[k].g=d.S[k].g;X[k]={app:d.S[k].app,time:d.S[k].time}}({away,slp,dn,front}=d);ai();who()};
 function langs(){const R=[["sys","跟隨系統"],["zh","繁體中文"],["ja","日本語"],["en","English"]];$("langs").innerHTML=R.map(([k,n])=>`<button class="r lang" role="radio" data-l="${k}" aria-checked="${k=="sys"?sys:!sys&&k==lg}"><span class="g">${n}</span>${svg('<path d="M5 13l4 4L19 7"/>')}</button>`).join("")}
 function go(k){tab=k;nav();bar();all("section").forEach(s=>s.hidden=s.id!=k);$("body").scrollTop=0;if(k=="look")look()}
-const P=["可愛的小男孩角色，全身，站姿，雙腳分開，面向前方，手臂自然放下，\n乾淨的賽璐璐動畫風格，線條清楚，\n純綠色背景 (#00B140)，沒有影子，沒有地板，四周留白，正方形構圖","同一個角色坐在桌前打電腦，動作輕柔，\n鏡頭固定不動，背景維持純綠色，衣服和顏色不變，\n第一格和最後一格是同一個姿勢，可以無縫循環，\n長度 3 秒，每秒 16 格"];
-document.addEventListener("click",e=>{if(drop&&!e.target.closest(".dd")){drop=false;who()}const b=e.target.closest("button");if(!b)return;const d=b.dataset,q=b.parentNode;
- if(b.id=="ddb"){drop=!drop;who()}
- else if(d.g){const h=S[cur].g.includes(d.g);S[cur].g=h?S[cur].g.filter(v=>v!=d.g):[...S[cur].g,d.g];who()}
- else if(d.rm){const c=CU[d.rm];if(sure==c.id){CU.splice(d.rm,1);sure=0}else sure=c.id;ai()}else if(b.hasAttribute("data-no")){sure=0;ai()}
- else if(d.say)send("lines:"+d.say);
- else if(d.t)go(d.t);else if(d.s){cur=d.s;drop=false;$("body").scrollTop=0;bar();who()}else if(d.m){mon=+d.m;bar();look()}else if(d.p){pick[cur]=+d.p;who()}
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset,q=b.parentNode;
+ if(d.rm){const c=CU[d.rm];if(sure==c.id){CU.splice(d.rm,1);sure=0}else sure=c.id;ai()}else if(b.hasAttribute("data-no")){sure=0;ai()}
+ else if(b.id=="when")send("when:"+encodeURIComponent(JSON.stringify({cur,aion,away,slp,dn,front,S:Object.fromEntries(Object.keys(S).map(k=>[k,{n:nm(k),g:S[k].g,...ext(k)}]))})).replace(/'/g,"%27"));
+ else if(d.say)child("lines",d.say);
+ else if(d.t)go(d.t);else if(d.s){cur=d.s;$("body").scrollTop=0;bar();who()}else if(d.m){mon=+d.m;bar();wall();look()}else if(d.p){pick[cur]=+d.p;who()}
  else if(d.l){sys=d.l=="sys";lg=sys?"zh":d.l;langs();nav();bar();who()}
  else if(d.w){CU[+d.w[0]].w=+d.w[1];ai()}else if(b.id=="addc"){CU.push({id:++cid,n:"新的連動",on:1,w:1,u:""});sure=0;ai();$("addc").scrollIntoView({block:"nearest"})}
  else if(b.id=="adds"||b.id=="adds2"){const k="c"+Date.now();S[k]={n:"自訂 "+(Object.keys(S).length-4),g:[],k:"idle"};cur=k;bar();who()}
  else if(b.id=="rm"){delete S[cur];cur="all";bar();who()}
- else if(b.id=="open"||b.id=="openall"){mode(b.id=="open"?1:0);$("imp").showModal()}
+ else if(b.id=="open")child("import",cur);
+ else if(b.id=="openall")send("import:pack");
  else if(b.id=="pnew")$("prof").add(new Option("新設定檔 "+$("prof").length,"",1,1));
- else if(b.hasAttribute("data-x")&&b.closest("dialog"))$("imp").close();
- else if(d.r)$("res").innerHTML=(!md?d.r=="1"?["y找到 5 個狀態：工作中、開心、睡著、等待、閒置","y每個動畫都符合規格","y已新增設定檔「我的角色」，可以直接切換"]:["y工作中、開心、閒置：符合規格","n睡著：1920×1080 不是正方形，請裁成正方形","n等待：沒有透明背景，請先去背","n整套都還沒匯入，改好再試一次"]:d.r=="1"?["y動態 WebP，有透明背景","y800×800，48 格，3.0 秒","y頭尾接得起來，已加入角色"]:["n沒有透明背景：請先去背","n1920×1080 不是正方形：請裁成正方形","n12 秒太長：最多 8 秒"]).map(r=>`<li class="${r[0]}">${r.slice(1)}</li>`).join("");
  else if(d.x){px=+d.x;py=1;$("auto").checked=px==1;look()}
- else if(q.id=="mode")mode(all("button",q).indexOf(b));
- else if(q.className=="seg"){all("button",q).forEach(x=>x.ariaPressed=x==b);if(q.id=="lev")look();if(q.id=="pseg")$("prompt").textContent=P[all("button",q).indexOf(b)]}
- else if(b.id=="copy")navigator.clipboard?.writeText($("prompt").textContent).then(()=>{b.textContent="已複製";setTimeout(()=>b.textContent="複製提示詞",1500)},()=>{})});
-document.addEventListener("change",e=>{const x=e.target,d=x.dataset;if(d.a){A[d.a][3]=x.checked;ai()}if(d.c){CU[d.c].on=x.checked;ai()}if(x.id=="auto")look();if(x.id=="slp")slp=x.value;if(x.id=="dn")dn=x.value});
+ else if(q.className=="seg"){all("button",q).forEach(x=>x.ariaPressed=x==b);if(q.id=="lev")look();}});
+document.addEventListener("change",e=>{const x=e.target,d=x.dataset;if(d.a){A[d.a][3]=x.checked;ai()}if(d.c){CU[d.c].on=x.checked;ai()}if(x.id=="auto")look();if(x.id=="aion"){aion=x.checked;ai();who()}});
 for(const i of["size","opa"])$(i).addEventListener("input",look);
 document.addEventListener("input",e=>{const x=e.target,d=x.dataset;if(d.n)CU[d.n].n=x.value;if(d.u)CU[d.u].u=x.value});
 let g=null;const pet=$("pet"),lim=v=>Math.max(0,Math.min(1,v));
@@ -137,6 +131,6 @@ pet.addEventListener("pointerdown",e=>{if($("lock").checked)return;pet.setPointe
 pet.addEventListener("pointermove",e=>{if(!g)return;const d=$("desk"),z=pet.offsetWidth;$("auto").checked=false;px=lim((e.clientX-g[0])/(d.clientWidth-z));py=lim((e.clientY-g[1]-d.clientHeight*.04)/(d.clientHeight*.96-z));look()});
 pet.addEventListener("pointerup",()=>g=null);
 pet.addEventListener("keydown",e=>{const m={ArrowLeft:[-.03,0],ArrowRight:[.03,0],ArrowUp:[0,-.03],ArrowDown:[0,.03]}[e.key];if(!m||$("lock").checked)return;e.preventDefault();$("auto").checked=false;px=lim(px+m[0]);py=lim(py+m[1]);look()});
-addEventListener("resize",()=>tab=="look"&&look());$("prompt").textContent=P[0];ai();who();langs();go("ai");glass();
+addEventListener("resize",()=>tab=="look"&&look());ai();who();langs();go("ai");wall();glass();
 }</script>
 </body></html>

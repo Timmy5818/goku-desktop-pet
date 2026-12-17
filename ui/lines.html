@@ -18,9 +18,9 @@ aside select{width:100%;height:30px;margin-bottom:10px}
 #bub{position:relative;background:#fff;border:2px solid #f28c1a;border-radius:13px;padding:8px 14px;max-width:340px;text-align:center;line-height:1.45;overflow-wrap:anywhere;color:#1a1a1a}
 #bub::after{content:"";position:absolute;right:-10px;top:50%;margin-top:-7px;border:7px solid transparent;border-right:0;border-left:9px solid #f28c1a}
 #bub p,#bub ul{margin:0}#bub ul{text-align:left;padding-left:1.3em}#bub code{background:#0000000f;border-radius:4px;padding:0 .3em}#bub rt{font-size:.5em}#bub .h{font-size:1.25em;font-weight:700}#bub.empty{color:#8a8a90}
-.fmt{display:flex;gap:2px;padding:6px 8px;align-items:center;flex-wrap:wrap}.fmt button{border:0;background:none;border-radius:6px;min-width:30px;height:27px;padding:0 8px}.fmt button:hover{background:var(--sel)}.fmt i{width:1px;height:17px;background:var(--edge);margin:0 5px}
+.fmt{display:flex;gap:2px;padding:6px 8px;align-items:center;flex-wrap:wrap}.fmt button{border:0;background:none;border-radius:6px;min-width:30px;height:27px;padding:0 8px}.fmt button:hover{background:var(--sel)}.fmt button:disabled{opacity:.35;background:none}.fmt i{width:1px;height:17px;background:var(--edge);margin:0 5px}
 textarea{display:block;width:100%;height:118px;resize:vertical;border:0;border-top:1px solid var(--edge);background:var(--field);color:var(--ink);padding:10px 13px;font:14px/1.6 ui-monospace,Menlo,Consolas,"PingFang TC","Microsoft JhengHei UI",monospace;user-select:text;-webkit-user-select:text;outline:0}
-#stat{display:flex;gap:12px;padding:8px 12px;font-size:12px;color:var(--dim)}#err{flex:1;color:var(--bad)}#err:empty::before{content:"支援粗體、斜體、刪除線、標題、清單、行內程式碼、假名。不支援圖片、表格和連結。";color:var(--dim)}#cnt.over{color:var(--bad);font-weight:700}
+#stat{display:flex;gap:12px;padding:8px 12px;font-size:12px;color:var(--dim)}#err{flex:1;color:var(--bad)}#err.note{color:var(--dim)}#cnt.over{color:var(--bad);font-weight:700}
 .dot{width:24px;height:24px;border-radius:50%;border:1px solid #0003;padding:0}.dot[aria-pressed=true]{box-shadow:0 0 0 2px var(--pane),0 0 0 4px var(--blue)}input[type=color]{width:34px;height:26px;padding:0;border:1px solid var(--edge);border-radius:7px;background:none}
 </style>
 </head>
@@ -44,20 +44,23 @@ const F=[["","系統預設"],["PingFang TC, Microsoft JhengHei UI","黑體"],["S
 const CO=["#1a1a1a","#c0392b","#d4680a","#1f7a3d","#1565c0","#7b3fa0"];
 const mk=(t,o={})=>({t,...base,...o});
 const D={working:[mk("オラ、わくわくしてきたぞ！\n我開始**興奮**起來了！"),mk("いまから{本気|ほんき}{出|だ}すぞ！\n現在要拿出真本事了！")],happy:[mk("# やったー！\n成功啦！",{c:"#d4680a"}),mk("さすがだな！\n真有你的！")],sleeping:[mk("Zzz…")],waiting:[mk("どうする？\n換你決定囉！")],idle:[mk("おっす！オラ{悟空|ごくう}！\n嘿！我是悟空！"),mk("{腹|はら}へったなあ…\n肚子餓了啊…"),mk("もっと{強|つよ}いやつと{戦|たたか}いてえ！\n好想跟更強的傢伙打一場！"),mk("そろそろ{寝|ね}たほうがいいぞ\n差不多該去睡了喔")]};
-let st=N[location.hash.slice(1)]?location.hash.slice(1):"working",i=0;const L=()=>D[st],cur=()=>L()[i];
+const [hk,hn,hr]=location.hash.slice(1).split(",");if(hk&&!N[hk]){N[hk]=decodeURIComponent(hn||hk);D[hk]=[mk("")]}
+const KANA=hr!="nokana";let st=hk||"working",i=0;const L=()=>D[st],cur=()=>L()[i];
 const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const inl=s=>esc(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\{([^|{}]+)\|([^|{}]+)\}/g,"<ruby>$1<rt>$2</rt></ruby>").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/\*(.+?)\*/g,"<em>$1</em>").replace(/~~(.+?)~~/g,"<s>$1</s>");
+const inl=s=>esc(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\{([^|{}]+)\|([^|{}]+)\}/g,KANA?"<ruby>$1<rt>$2</rt></ruby>":"$1").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/\*(.+?)\*/g,"<em>$1</em>").replace(/~~(.+?)~~/g,"<s>$1</s>");
 const html=t=>t.split("\n").map(l=>/^#{1,3} /.test(l)?`<p class="h">${inl(l.replace(/^#+ /,""))}</p>`:/^[-*] /.test(l)?`<ul><li>${inl(l.slice(2))}</li></ul>`:`<p>${inl(l)||"<br>"}</p>`).join("");
 // 字數只算看得到的字，格式符號和假名不算
 const plain=t=>t.replace(/\{([^|{}]+)\|[^|{}]+\}/g,"$1").replace(/^(#{1,3}|[-*]) /gm,"").replace(/\*\*|~~|[*`]/g,"");
 function bad(t){if(/!\[[^\]]*\]\(/.test(t)||/<img/i.test(t))return"不支援圖片，請刪掉 ![…](…) 這段。";if(/^\s*\|.*\|/m.test(t))return"不支援表格，請改成清單。";if(/\[[^\]]+\]\([^)]*\)/.test(t))return"不支援連結，請直接寫文字。";if(!t.trim())return"還沒寫內容，這一句不會顯示。";if([...plain(t).replace(/\n/g,"")].length>MAX)return`超過 ${MAX} 字，泡泡放不下。`;if(t.split("\n").length>LINES)return`最多 ${LINES} 行。`;return""}
 function list(){$("list").innerHTML=L().map((x,k)=>`<button role="tab" data-i="${k}" aria-selected="${k==i}"><b>${esc(plain(x.t).split("\n")[0])||"（空白）"}</b><span class="dim ${bad(x.t)?"bad":""}">${bad(x.t)?"需要修改":esc(plain(x.t).split("\n")[1]||" ")}</span></button>`).join("");$("del").disabled=L().length<2}
-function view(){const x=cur(),e=bad(x.t);$("bub").innerHTML=x.t.trim()?html(x.t):"（空白）";$("bub").className=x.t.trim()?"":"empty";Object.assign($("bub").style,{fontFamily:x.f||"inherit",fontSize:x.z+"px",color:x.t.trim()?x.c:""});$("err").textContent=e;const n=[...plain(x.t).replace(/\n/g,"")].length;$("cnt").textContent=`${n}／${MAX} 字`;$("cnt").className=n>MAX?"over":"";$("szo").textContent=x.z;$("cols").innerHTML=CO.map(c=>`<button class="dot" data-c="${c}" style="background:${c}" aria-pressed="${c==x.c}" aria-label="顏色 ${c}"></button>`).join("");$("col").value=x.c}
-function load(){const x=cur();$("md").value=x.t;$("font").value=x.f;$("sz").value=x.z;$("ttl").textContent=`「${N[st]}」的台詞`;$("who").src=`img/${st}-thumb.webp`;list();view();glass()}
+function view(){const x=cur(),e=bad(x.t);$("bub").innerHTML=x.t.trim()?html(x.t):"（空白）";$("bub").className=x.t.trim()?"":"empty";Object.assign($("bub").style,{fontFamily:x.f||"inherit",fontSize:x.z+"px",color:x.t.trim()?x.c:""});$("err").textContent=e||(KANA||!/\{[^|{}]+\|[^|{}]+\}/.test(x.t)?`支援粗體、斜體、刪除線、標題、清單、行內程式碼${KANA?"、假名":""}。不支援圖片、表格和連結。`:"假名目前關閉，只會顯示漢字。要顯示請到設定的「語言」打開。");$("err").className=e?"":"note";const n=[...plain(x.t).replace(/\n/g,"")].length;$("cnt").textContent=`${n}／${MAX} 字`;$("cnt").className=n>MAX?"over":"";$("szo").textContent=x.z;$("cols").innerHTML=CO.map(c=>`<button class="dot" data-c="${c}" style="background:${c}" aria-pressed="${c==x.c}" aria-label="顏色 ${c}"></button>`).join("");$("col").value=x.c}
+function load(){const x=cur();$("md").value=x.t;$("font").value=x.f;$("sz").value=x.z;$("ttl").textContent=`「${N[st]}」的台詞`;$("who").src=`img/${["working","happy","sleeping","waiting"].includes(st)?st:"idle"}-thumb.webp`;list();view();glass()}
 function wrap(a,b=a){const m=$("md"),s=m.selectionStart,e=m.selectionEnd,t=m.value.slice(s,e)||"文字";m.setRangeText(a+t+b,s,e);m.focus();m.setSelectionRange(s+a.length,s+a.length+t.length);m.dispatchEvent(new Event("input"))}
+if(!KANA){$("ruby").disabled=true;$("ruby").title="要先到設定的「語言」打開「漢字標示假名」"}
 $("st").innerHTML=Object.entries(N).map(([k,n])=>`<option value="${k}">${n}</option>`).join("");$("st").value=st;$("font").innerHTML=F.map(([v,n])=>`<option value="${v}">${n}</option>`).join("");
 $("st").onchange=e=>{st=e.target.value;i=0;load()};
 $("md").oninput=e=>{cur().t=e.target.value;list();view()};$("font").onchange=e=>{cur().f=e.target.value;view()};$("sz").addEventListener("input",e=>{cur().z=+e.target.value;view()});$("col").oninput=e=>{cur().c=e.target.value;view()};
+document.addEventListener("keydown",e=>{if(e.key=="Escape")send("close")});
 document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
  if(d.i){i=+d.i;load()}else if(d.c){cur().c=d.c;view()}else if(d.w)wrap(d.w);else if(b.id=="ruby"){const m=$("md"),t=m.value.slice(m.selectionStart,m.selectionEnd)||"漢字";wrap("{","|かな}")}
  else if(d.p){const m=$("md"),s=m.value.lastIndexOf("\n",m.selectionStart-1)+1;m.value.startsWith(d.p,s)?m.setRangeText("",s,s+d.p.length):m.setRangeText(d.p,s,s);m.focus();m.dispatchEvent(new Event("input"))}

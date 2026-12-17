@@ -16,6 +16,8 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 | `src/canvas.rs` | 畫人物、對話泡泡、睡覺的 Z |
 | `src/lines.rs` | 台詞 |
 | `src/menu.rs` | 選單內容與動作 |
+| `src/settings_window.rs` | 設定、匯入、顯示時機、台詞視窗（畫面在 `ui/`） |
+| `src/wallpaper.rs` | 設定視窗縮圖用的桌布與螢幕資訊 |
 | `src/hooks.rs` | 修改 Claude Code 的 `settings.json` |
 | `src/platform/{mac,win}.rs` | 視窗、滑鼠位置、螢幕清單。兩邊的 `Surface` 函式必須一樣 |
 
@@ -46,6 +48,9 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 
 **設定視窗（wry）**
 - 一定要用 `build_as_child`。`build` 會換掉 winit 的內容層，切換視窗時 winit 會當掉。
+- 子視窗要擋住後面：Windows 用 `EnableWindow`，macOS 靠掛成子視窗＋網頁的 `inert`＋把焦點彈回去。關閉時**先解鎖主視窗再關子視窗**，順序反了 Windows 會把焦點交給別的程式。
+- 視窗之間傳資料走 IPC（`child:` → `onChild`），內容一律先網址編碼，並通過 `safe()` 檢查才放進程式碼。
+- macOS 的桌布要「拍桌布那一層」（`wallpaper.rs`）。讀檔案路徑不可靠：輪播桌布只會拿到資料夾。不需要螢幕錄製權限。
 - macOS 的紅黃綠按鈕位置是自己移的，系統改大小、切換焦點時會重排，要再呼叫 `place_traffic_lights`。
 - 設定畫面的圖用 `tools/make_ui_images.py` 產生的小圖，不要直接放 `assets/clips` 的無損原檔，會很卡。
 

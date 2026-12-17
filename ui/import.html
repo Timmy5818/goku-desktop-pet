@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>匯入角色</title>
+<link rel="stylesheet" href="app.css">
+<style>
+body{display:flex;flex-direction:column}#bar{margin:0;padding:6px 90px!important;min-height:56px}.win #bar{display:none}
+#work{flex:1;overflow:auto;padding:18px 20px 22px;scrollbar-width:thin;scrollbar-color:light-dark(#c3c3c9,#55565d) transparent}
+.drop.over{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 8%,var(--card))}
+</style>
+</head>
+<body>
+<div id="bar" class="drag"><h1 id="ttl"></h1></div>
+<div id="work">
+<div class="drop" id="drop"><p class="dim" style="margin-bottom:12px" id="impd"></p><p style="margin-bottom:9px" id="dropt"></p>
+<button class="btn main" id="pick"></button> <button class="btn" id="pickd">選擇資料夾…</button><input type="file" id="file" hidden><input type="file" id="dir" webkitdirectory hidden>
+<p class="dim" style="margin-top:12px">樣品示範　<button class="btn" data-r="1">合格</button> <button class="btn" data-r="0">不合格</button></p><ul class="res" id="res" role="status"></ul></div>
+<div id="packs"><h2 style="margin-top:4px">整套要怎麼放</h2><div class="card"><div style="padding:10px 12px 12px"><p>把各狀態的動畫放進同一個資料夾，或壓成一個 ZIP，檔名照這樣取就會自動對好：</p><pre>我的角色/
+  working.webp    工作中
+  happy.webp      開心
+  sleeping.webp   睡著
+  waiting.webp    等待
+  idle.webp       閒置（必要，其他沒給的狀態都用它代替）
+  pet.json        名稱、台詞、自訂狀態、顯示時機（可以不放）</pre></div><div class="r end"><button class="btn">另存範例套件…</button></div></div></div>
+<h2>每個動畫的規格</h2>
+<div class="card spec"><span>項目</span><span>可以接受</span><span>建議</span><b>格式</b><span>動態 WebP、APNG、GIF、靜態 PNG</span><span>動態 WebP</span><b>背景</b><span>必須透明（MP4 沒有透明，不能用）</span><span>透明</span><b>尺寸</b><span>正方形，256～1024</span><span>800×800</span><b>長度</b><span>1～8 秒，最多 120 格</span><span>3～4 秒</span><b>速度</b><span>每秒 8～30 格</span><span>12～16 格</span><b>循環</b><span>頭尾同一個姿勢，才不會跳一下</span><span>完全相同</span><b>檔案大小</b><span>30 MB 以內</span><span>約 10 MB</span></div>
+<h2>用 AI 產生</h2><div class="card"><div class="r"><span class="g">先畫一張全身圖，再讓它動起來，最後去掉綠色背景。</span><span class="seg" id="pseg"><button aria-pressed="true">1 畫圖</button><button>2 變成動畫</button></span></div><div style="padding:6px 12px 12px"><pre id="prompt"></pre></div><div class="r end"><button class="btn">另存範例檔…</button><button class="btn" id="copy">複製提示詞</button></div></div>
+</div>
+<script src="app.js"></script>
+<script>{
+const $=i=>document.getElementById(i),all=(s,r=document)=>[...r.querySelectorAll(s)];
+const P=["可愛的小男孩角色，全身，站姿，雙腳分開，面向前方，手臂自然放下，\n乾淨的賽璐璐動畫風格，線條清楚，\n純綠色背景 (#00B140)，沒有影子，沒有地板，四周留白，正方形構圖","同一個角色坐在桌前打電腦，動作輕柔，\n鏡頭固定不動，背景維持純綠色，衣服和顏色不變，\n第一格和最後一格是同一個姿勢，可以無縫循環，\n長度 3 秒，每秒 16 格"];
+// 網址 #pack = 整套（只從總覽打開）；#狀態,名稱 = 只換那一個狀態
+const [k,n]=location.hash.slice(1).split(","),pack=k=="pack"||!k,name=pack?"":decodeURIComponent(n||k);
+const t=pack?"匯入整套角色":`匯入「${name}」的動畫`;document.title=$("ttl").textContent=t;
+$("packs").hidden=$("pickd").hidden=!pack;$("impd").textContent=pack?"一次匯入所有狀態，存成新的設定檔。":`只會換掉「${name}」，其他狀態不變。`;
+$("dropt").textContent=pack?"把資料夾或 ZIP 拖到這裡，或":"把動畫拖到這裡，或";$("pick").textContent=pack?"選擇 ZIP…":"選擇檔案…";$("file").accept=pack?".zip":".webp,.png,.apng,.gif";
+const show=a=>$("res").innerHTML=a.map(r=>`<li class="${r[0]}">${r.slice(1)}</li>`).join("");
+const DEMO=pack?[["y工作中、開心、閒置：符合規格","n睡著：1920×1080 不是正方形，請裁成正方形","n等待：沒有透明背景，請先去背","n整套都還沒匯入，改好再試一次"],["y找到 5 個狀態：工作中、開心、睡著、等待、閒置","y每個動畫都符合規格","y已新增設定檔「我的角色」，可以直接切換"]]:[["n沒有透明背景：請先去背","n1920×1080 不是正方形：請裁成正方形","n12 秒太長：最多 8 秒"],["y動態 WebP，有透明背景","y800×800，48 格，3.0 秒","y頭尾接得起來，已經換上"]];
+const picked=f=>{if(!f.length)return;$("res").textContent="";const l=document.createElement("li");l.textContent=`選了「${f[0].webkitRelativePath?.split("/")[0]||f[0].name}」。這是外觀樣品，還不會真的檢查和匯入。`;$("res").append(l)};
+$("pick").onclick=()=>$("file").click();$("pickd").onclick=()=>$("dir").click();for(const i of["file","dir"])$(i).onchange=e=>{picked(e.target.files);e.target.value=""};
+const D=$("drop");for(const e of["dragover","drop"])document.addEventListener(e,x=>x.preventDefault());D.addEventListener("dragover",()=>D.classList.add("over"));D.addEventListener("dragleave",()=>D.classList.remove("over"));D.addEventListener("drop",e=>{D.classList.remove("over");picked(e.dataTransfer.files)});
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const q=b.parentNode;if(b.dataset.r)show(DEMO[b.dataset.r]);
+ if(q.id=="pseg"){all("button",q).forEach(x=>x.ariaPressed=x==b);$("prompt").textContent=P[all("button",q).indexOf(b)]}
+ if(b.id=="copy")navigator.clipboard?.writeText($("prompt").textContent).then(()=>{b.textContent="已複製";setTimeout(()=>b.textContent="複製提示詞",1500)},()=>{})});
+document.addEventListener("keydown",e=>{if(e.key=="Escape")send("close")});$("prompt").textContent=P[0];
+}</script>
+</body></html>

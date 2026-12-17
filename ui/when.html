@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>顯示時機</title>
+<link rel="stylesheet" href="app.css">
+<style>
+#list{flex:1;overflow:auto;margin:0 -4px;padding:0 4px;scrollbar-width:thin}
+#list button{display:block;width:100%;border:0;background:none;border-radius:9px;text-align:left;padding:7px 10px;margin-bottom:3px;line-height:1.35}#list button[aria-selected=true]{background:var(--sel)}#list b,#list span{display:block}
+#work{flex:1;overflow:auto;padding:18px 20px 24px;scrollbar-width:thin;scrollbar-color:light-dark(#c3c3c9,#55565d) transparent}
+.na>.r b,.na>.r .dim{color:light-dark(#9a9aa1,#77787f)}.na .sw{opacity:.45}
+.sub{border-top:1px dashed var(--edge);background:light-dark(#fafafb,#25262a)}.card .sub .r{border:0;min-height:38px;padding:7px 12px 7px 26px}.card>div:last-child .sub:last-child{border-radius:0 0 10px 10px}
+.err{color:var(--bad);font-size:12px;flex-basis:100%;text-align:right}
+</style>
+</head>
+<body>
+<aside class="drag"><div id="list" role="tablist" aria-label="狀態"></div></aside>
+<main><div id="bar" class="drag"><h1 id="ttl"></h1></div><div id="work">
+<h2>這些情境會顯示</h2><div class="card" id="sum"></div>
+<h2>不需要 AI</h2><div class="card" id="plain"></div>
+<h2>需要 AI 連動</h2><div class="card" id="needai"></div>
+<p class="dim" id="note" style="padding:2px 12px"></p>
+</div></main>
+<script src="app.js"></script><script src="triggers.js"></script>
+<script>{
+const $=i=>document.getElementById(i),all=(s,r=document)=>[...r.querySelectorAll(s)],esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const D=JSON.parse(decodeURIComponent(location.hash.slice(1))),S=D.S;let cur=S[D.cur]?D.cur:Object.keys(S)[0];
+const name=g=>T.find(t=>t[0]==g)[1],others=()=>Object.keys(S).filter(k=>k!=cur);
+const busy=o=>others().find(x=>S[x].g.includes("time")&&S[x].time.some(q=>clash(o,q)));
+const num=(id,v,unit,label,pre="")=>`<div class="r"><span class="g">${label}</span>${pre}<input class="n" type="text" inputmode="numeric" id="${id}" value="${v}" aria-label="${label}"><span>${unit}</span></div>`;
+function sub(k){const e=S[cur];
+ if(k=="app")return`<div class="r"><div class="g"><span>${e.app.length?"":"還沒選程式，所以還不會出現"}</span><div class="tags" style="margin:0">${e.app.map((a,i)=>`<span>${esc(a)}<button data-xa="${i}" aria-label="移除 ${esc(a)}">✕</button></span>`).join("")}</div></div><select id="addapp" aria-label="加入程式"><option value="">加入程式…</option>${APPS.filter(a=>!e.app.includes(a)).map(a=>{const o=others().find(x=>S[x].g.includes("app")&&S[x].app.includes(a));return`<option value="${a}" ${o?"disabled":""}>${a}${o?`（「${esc(S[o].n)}」在用）`:""}</option>`}).join("")}</select></div><div class="r"><span class="g">什麼時候算</span><span class="seg" id="front"><button aria-pressed="${!D.front}">開著就算</button><button aria-pressed="${!!D.front}">正在用才算</button></span></div>`;
+ if(k=="time")return e.time.map((o,i)=>{const b=busy(o);return`<div class="r" style="flex-wrap:wrap"><span class="g"></span><select data-td="${i}" aria-label="星期">${DAYS.map((d,n)=>`<option value="${n}" ${n==o.d?"selected":""}>${d}</option>`).join("")}</select><input type="time" data-ta="${i}" value="${o.a}" aria-label="開始"><span>到</span><input type="time" data-tb="${i}" value="${o.b}" aria-label="結束"><span class="dim" style="width:28px">${mins(o.b)<=mins(o.a)?"隔天":""}</span><button class="btn" data-xt="${i}">移除</button>${b?`<p class="err">和「${esc(S[b].n)}」的時間重疊，請改時間，不然這段不會生效。</p>`:""}</div>`}).join("")+`<div class="r"><span class="g">${e.time.length?"":"還沒設定時間，所以還不會出現"}</span><button class="btn" id="addt">新增時段</button></div>`;
+ if(k=="away")return num("awy",D.away,"分鐘","多久沒動滑鼠和鍵盤");
+ if(k=="idle")return num("slp",D.slp,"分鐘","多久沒用 AI");
+ if(k=="done")return num("dn",D.dn,"秒","做完後顯示多久");
+ return""}
+function row([k,n,eg,ai,many]){const on=S[cur].g.includes(k),o=!many&&others().find(x=>S[x].g.includes(k)),no=ai&&!D.aion,na=o||no,s=on&&!na?sub(k):"";
+ return`<div class="${na?"na":""}"><div class="r"><div class="g"><b>${n}</b><p class="dim">${o&&!no?`已經套用在「${esc(S[o].n)}」`:eg.join("；")}</p></div>${o&&!no?`<button class="btn" data-s="${o}">前往「${esc(S[o].n)}」</button>`:""}<input class="sw" type="checkbox" data-g="${k}" ${on&&!no?"checked":""} ${na?"disabled":""} aria-label="${n}"></div>${s?`<div class="sub">${s}</div>`:""}</div>`}
+function draw(){$("list").innerHTML=Object.keys(S).map(k=>`<button role="tab" data-s="${k}" aria-selected="${k==cur}"><b>${esc(S[k].n)}</b><span class="dim">${S[k].g.filter(g=>D.aion||!T.find(t=>t[0]==g)[3]).map(name).join("、")||"只有手動指定時"}</span></button>`).join("");
+ $("ttl").textContent=`「${S[cur].n}」什麼時候顯示`;const act=T.filter(t=>S[cur].g.includes(t[0])&&(D.aion||!t[3]));
+ $("sum").innerHTML=act.length?`<ul class="eg">${act.flatMap(t=>t[2].map(x=>`<li>${x}</li>`)).join("")}</ul>`:'<p class="r dim">目前沒有設定，只有從選單手動指定時才會出現。</p>';
+ $("plain").innerHTML=T.filter(t=>!t[3]).map(row).join("");$("needai").innerHTML=(D.aion?"":'<p class="r dim">AI 連動已關閉，這些不能選。要使用請到設定的「AI 連動」打開。</p>')+T.filter(t=>t[3]).map(row).join("");
+ $("note").textContent="「開啟某個程式」和「排程」可以用在好幾個狀態，但同一個程式、同一段時間只能給一個狀態。其他時機只能屬於一個狀態。"}
+function save(){draw();send("child:"+encodeURIComponent(JSON.stringify(D)).replace(/'/g,"%27"))}
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset,q=b.parentNode,c=S[cur];
+ if(d.s){cur=d.s;$("work").scrollTop=0;draw()}else if(d.xa){c.app.splice(d.xa,1);save()}else if(d.xt){c.time.splice(d.xt,1);save()}else if(b.id=="addt"){c.time.push({d:0,a:"12:00",b:"13:00"});save()}else if(q.id=="front"){D.front=all("button",q).indexOf(b);save()}});
+document.addEventListener("change",e=>{const x=e.target,d=x.dataset,c=S[cur],n=v=>Math.min(999,Math.max(1,parseInt(v)||1));
+ if(d.g)c.g=x.checked?[...c.g,d.g]:c.g.filter(v=>v!=d.g);else if(x.id=="addapp"&&x.value)c.app.push(x.value);else if(d.td)c.time[d.td].d=+x.value;else if(d.ta)c.time[d.ta].a=x.value||"00:00";else if(d.tb)c.time[d.tb].b=x.value||"00:00";
+ else if(x.id=="awy")D.away=n(x.value);else if(x.id=="slp")D.slp=n(x.value);else if(x.id=="dn")D.dn=n(x.value);else return;save()});
+document.addEventListener("keydown",e=>{if(e.key=="Escape")send("close")});draw();
+}</script>
+</body></html>

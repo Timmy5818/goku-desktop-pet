@@ -10,6 +10,7 @@ mod platform;
 mod settings;
 mod settings_window;
 mod state;
+mod wallpaper;
 
 use canvas::Canvas;
 use clip::Clip;
