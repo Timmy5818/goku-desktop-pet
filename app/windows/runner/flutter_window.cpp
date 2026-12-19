@@ -46,7 +46,7 @@ bool FlutterWindow::OnCreate() {
       if (auto l = std::get_if<int64_t>(&it->second)) return static_cast<double>(*l);
       return 0;
     };
-    auto title = [a]() {
+    auto title = [this, a]() {
       if (!a) return;
       auto it = a->find(flutter::EncodableValue("title"));
       if (it == a->end()) return;
