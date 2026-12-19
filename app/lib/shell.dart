@@ -1,0 +1,522 @@
+// 設定視窗的骨架：左邊浮起的側欄、上面的工具列、中間的內容，以及蓋在上面的小視窗。
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'bridge.dart';
+import 'children.dart';
+import 'i18n.dart';
+import 'model.dart';
+import 'pages.dart';
+import 'ui.dart';
+import 'win.dart';
+
+/// 小視窗的種類與大小（跟原本的獨立視窗一樣大）
+const childSpec = {
+  'lines': ('台詞', Size(860, 660)),
+  'import': ('匯入角色', Size(680, 720)),
+  'transfer': ('匯出與匯入', Size(640, 640)),
+  'when': ('顯示時機', Size(880, 700)),
+};
+
+class ShellState {
+  String tab = 'misc', cur = 'all', sure = '', ask = '', upd = '';
+  int mon = 0;
+  double px = 1, py = 1;
+  bool hold = false;
+  List packRes = [];
+  bool updBusy = false, updGo = false;
+  final body = ScrollController();
+
+  // 小視窗
+  String? child;
+  String arg = '';
+  bool busy = false, hover = false;
+  Map<String, dynamic>? result;
+
+  void begin(String start) {
+    mon = (model.st['screen'] as num?)?.toInt() ?? 0;
+    px = (model.st['x'] as num?)?.toDouble() ?? 1;
+    py = (model.st['y'] as num?)?.toDouble() ?? 1;
+    final i = start.indexOf(':');
+    if (i > 0 && childSpec.containsKey(start.substring(0, i))) open(start.substring(0, i), start.substring(i + 1));
+  }
+
+  void go(String k) {
+    tab = k;
+    sure = ask = '';
+    if (body.hasClients) body.jumpTo(0);
+    model.changed();
+  }
+
+  void open(String kind, String a) {
+    if (child != null) return;
+    child = kind;
+    arg = a;
+    busy = hover = false;
+    result = null;
+    Bridge.send({'cmd': 'open', 'kind': kind, 'arg': a});
+    model.changed();
+  }
+
+  void close() {
+    if (child == null) return;
+    model.flush();
+    child = null;
+    Bridge.send({'cmd': 'close'});
+    model.changed();
+  }
+
+  void onStatus(dynamic s) {
+    model.status(s);
+    if (!hold) {
+      px = (s['x'] as num).toDouble();
+      py = (s['y'] as num).toDouble();
+    }
+    model.changed();
+  }
+
+  void onResult(dynamic o) {
+    if (child != null) {
+      result = Map<String, dynamic>.from(o);
+    } else {
+      packRes = o['lines'];
+    }
+    model.changed();
+  }
+
+  void onBusy(bool b) {
+    busy = b;
+    if (b) result = {'ok': true, 'lines': [], 'checking': true};
+    model.changed();
+  }
+
+  void onUpdate(dynamic r) {
+    upd = r['error'] == true ? '連不上 GitHub，等一下再試' : r['latest'] != null ? '有新版本 ${r['latest']}' : '已經是最新版本';
+    updGo = r['latest'] != null;
+    updBusy = false;
+    model.changed();
+  }
+}
+
+final shell = ShellState();
+
+class Shell extends StatelessWidget {
+  const Shell({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: model, builder: (context, _) => _build(context));
+
+  Widget _build(BuildContext context) {
+    final s = shell;
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): s.close},
+      child: Focus(
+        autofocus: true,
+        child: Material(
+          color: p.pane,
+          child: DefaultTextStyle(
+            style: body,
+            child: Stack(children: [
+              // 工具列橫跨整個視窗，側欄浮在它上面
+              Positioned(left: 0, right: 0, top: 0, child: Bar()),
+              Positioned(
+                left: 224,
+                right: 0,
+                top: barHeight,
+                bottom: 0,
+                child: Scroll(
+                  controller: s.body,
+                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 34),
+                  child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 860), child: page())),
+                ),
+              ),
+              Positioned(left: 8, top: 8, bottom: 8, width: 216, child: Side()),
+              if (s.child != null) ...[
+                Positioned.fill(child: GestureDetector(onTap: () {}, child: Container(color: p.dark ? const Color(0x6b000000) : const Color(0x29000000)))),
+                Positioned.fill(child: Center(child: ChildFrame(kind: s.child!))),
+              ],
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+double get barHeight => shell.tab == 'who' || (shell.tab == 'look' && (model.init['screens'] as List).isNotEmpty) ? 96 : 52;
+
+/// 左邊浮起來的側欄
+class Side extends StatelessWidget {
+  const Side({super.key});
+  static const nav = [('misc', '一般'), ('ai', 'AI 連動'), ('who', '人物與狀態'), ('look', '外觀與位置'), ('about', '關於')];
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onPanStart: (_) => Win.drag(),
+        child: Container(
+          padding: EdgeInsets.fromLTRB(10, isMac ? 52 : 14, 10, 12),
+          decoration: BoxDecoration(
+            color: p.side,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: p.sideEdge),
+            boxShadow: [BoxShadow(color: Color(p.dark ? 0x59000000 : 0x1c000000), blurRadius: 14, offset: const Offset(0, 3))],
+          ),
+          child: Column(children: [
+            for (final (k, n) in nav) NavItem(k, n),
+            const Spacer(),
+            Container(height: 1, color: p.dark ? const Color(0x1fffffff) : const Color(0x14000000)),
+            const SizedBox(height: 11),
+            HoverBox(
+              onTap: () {
+                shell.go('misc');
+                WidgetsBinding.instance.addPostFrameCallback((_) => shell.body.animateTo(260, duration: const Duration(milliseconds: 200), curve: Curves.easeOut));
+              },
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                ico('globe', 15, p.blue),
+                const SizedBox(width: 6),
+                Text(const {'zh': '繁體中文', 'ja': '日本語', 'en': 'English'}[lang]!, style: body),
+              ]),
+            ),
+          ]),
+        ),
+      );
+}
+
+class NavItem extends StatelessWidget {
+  final String k, n;
+  const NavItem(this.k, this.n, {super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Tap(
+          onTap: () => shell.go(k),
+          child: Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(color: shell.tab == k ? p.sel : null, borderRadius: BorderRadius.circular(9)),
+            child: Row(children: [
+              ico(k, 20, p.blue),
+              const SizedBox(width: 13),
+              t(n, style: body.copyWith(fontSize: 14)),
+            ]),
+          ),
+        ),
+      );
+}
+
+/// 滑鼠移上去有底色的小按鈕
+class HoverBox extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onTap;
+  final double height;
+  final EdgeInsets pad;
+  const HoverBox({super.key, required this.child, required this.onTap, this.height = 28, this.pad = const EdgeInsets.symmetric(horizontal: 10)});
+  @override
+  State<HoverBox> createState() => _HoverBoxState();
+}
+
+class _HoverBoxState extends State<HoverBox> {
+  bool on = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        onEnter: (_) => setState(() => on = true),
+        onExit: (_) => setState(() => on = false),
+        child: Tap(
+          onTap: widget.onTap,
+          child: Container(
+            height: widget.height,
+            padding: widget.pad,
+            decoration: BoxDecoration(color: on ? p.sel : null, borderRadius: BorderRadius.circular(7)),
+            child: widget.child,
+          ),
+        ),
+      );
+}
+
+/// 上面的工具列：標題，或狀態／螢幕的圓形按鈕。放不下的收進「»」
+class Bar extends StatelessWidget {
+  const Bar({super.key});
+
+  Widget tabBtn(bool on, Widget icon, String label, VoidCallback tap, {double w = 78}) => Tap(
+        onTap: tap,
+        child: SizedBox(
+          width: w,
+          height: 84,
+          child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+            Column(children: [
+              const SizedBox(height: 6),
+              Container(
+                width: 48,
+                height: 48,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: on ? Color.alphaBlend(p.blue.withValues(alpha: .24), p.pane) : p.circle,
+                  border: on ? Border.all(color: p.blue, width: 2) : null,
+                ),
+                child: icon,
+              ),
+              const SizedBox(height: 5),
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: body.copyWith(fontSize: 12, fontWeight: FontWeight.w600, color: on ? p.ink : p.dim)),
+            ]),
+            if (on) Positioned(bottom: -6, child: CustomPaint(size: const Size(16, 8), painter: _Notch(p.pane))),
+          ]),
+        ),
+      );
+
+  /// 「»」：用系統的選單挑，數量再多也不會擠出邊界
+  Widget more<T>(List<T> rest, String Function(T) name, ValueChanged<T> pick) => Builder(
+        builder: (ctx) => Tap(
+          onTap: () async {
+            final r = ctx.findRenderObject() as RenderBox;
+            final o = r.localToGlobal(Offset.zero, ancestor: Overlay.of(ctx).context.findRenderObject());
+            final v = await showMenu<T>(
+              context: ctx,
+              position: RelativeRect.fromLTRB(o.dx + 15, o.dy + 56, o.dx + 63, 0),
+              color: p.dark ? const Color(0xff2d2e33) : const Color(0xfff6f6f7),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(isMac ? 10 : 8), side: BorderSide(color: p.edge)),
+              menuPadding: const EdgeInsets.all(5),
+              items: [for (final k in rest) PopupMenuItem(value: k, height: 26, child: Text(name(k), style: body))],
+            );
+            if (v != null) pick(v);
+          },
+          child: SizedBox(
+            width: 78,
+            height: 84,
+            child: Column(children: [
+              const SizedBox(height: 6),
+              Container(
+                width: 48,
+                height: 48,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.only(bottom: 4),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: p.circle),
+                child: Text('»', style: body.copyWith(fontSize: 25, height: 1, color: p.dim)),
+              ),
+              const SizedBox(height: 5),
+              t('其他 ${rest.length} 個', style: body.copyWith(fontSize: 12, fontWeight: FontWeight.w600, color: p.dim)),
+            ]),
+          ),
+        ),
+      );
+
+  (List<T>, List<T>) fit<T>(List<T> list, T now, double room, double w, int fixed) {
+    final n = ((room + 4) / (w + 4)).floor() - fixed;
+    if (list.length <= n) return (list, []);
+    final k = n < 2 ? 1 : n - 1;
+    final show = list.sublist(0, k);
+    if (list.indexOf(now) >= k) show[k - 1] = now;
+    return (show, list.where((x) => !show.contains(x)).toList());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = shell;
+    final screens = model.init['screens'] as List;
+    return GestureDetector(
+      onPanStart: (_) => Win.drag(),
+      child: Container(
+        height: barHeight,
+        padding: const EdgeInsets.fromLTRB(252, 6, 20, 6),
+        decoration: BoxDecoration(color: p.bar, border: Border(bottom: BorderSide(color: p.edge))),
+        child: LayoutBuilder(builder: (context, box) {
+          final room = box.maxWidth;
+          Widget row(List<Widget> k) => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                for (var i = 0; i < k.length; i++) ...[if (i > 0) const SizedBox(width: 4), k[i]],
+              ]);
+          if (s.tab == 'who') {
+            final keys = model.states.map((x) => x['key'] as String).toList();
+            final (show, rest) = fit(keys, s.cur, room, 78, 2);
+            return row([
+              tabBtn(s.cur == 'all', ico('all', 24, s.cur == 'all' ? p.ink : p.dim), tr('總覽'), () => pickState('all')),
+              for (final k in show)
+                tabBtn(k == s.cur, ico(icons.containsKey(k) ? k : 'star', 24, k == s.cur ? p.ink : p.dim), model.nm(k), () => pickState(k)),
+              if (rest.isNotEmpty) more<String>(rest, model.nm, pickState),
+              tabBtn(false, ico('plus', 24, p.dim), tr('新增'), addState),
+            ]);
+          }
+          if (s.tab == 'look' && screens.isNotEmpty) {
+            final idx = List.generate(screens.length, (i) => i);
+            final (show, rest) = fit(idx, s.mon, room, 112, 0);
+            String sn(int i) => tr(screens[i]['name'] as String);
+            return row([
+              for (final i in show) tabBtn(i == s.mon, ico('look', 24, i == s.mon ? p.ink : p.dim), sn(i), () => pickScreen(i), w: 112),
+              if (rest.isNotEmpty) more<int>(rest, sn, pickScreen),
+            ]);
+          }
+          final title = Side.nav.firstWhere((n) => n.$1 == s.tab).$2;
+          return Center(child: t(title, style: body.copyWith(fontSize: 15, fontWeight: FontWeight.w600)));
+        }),
+      ),
+    );
+  }
+}
+
+class _Notch extends CustomPainter {
+  final Color c;
+  _Notch(this.c);
+  @override
+  void paint(Canvas canvas, Size s) {
+    final path = Path()
+      ..moveTo(0, s.height)
+      ..lineTo(s.width / 2, 0)
+      ..lineTo(s.width, s.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = c);
+  }
+
+  @override
+  bool shouldRepaint(_Notch o) => o.c != c;
+}
+
+void pickState(String k) {
+  shell.cur = k;
+  shell.sure = '';
+  if (shell.body.hasClients) shell.body.jumpTo(0);
+  model.changed();
+}
+
+void pickScreen(int i) {
+  shell.mon = i;
+  Bridge.forget((p) => p.startsWith('wallpaper/'));
+  model.changed();
+}
+
+void addState() {
+  var i = 1;
+  while (model.states.any((s) => s['name'] == '自訂 $i')) {
+    i++;
+  }
+  String k;
+  do {
+    k = 'own-${DateTime.now().microsecondsSinceEpoch.toRadixString(36).substring(4)}';
+  } while (model.state(k) != null);
+  model.states.add({'key': k, 'name': tr('自訂 $i'), 'character': 'goku', 'when': [], 'apps': [], 'times': [], 'lines': []});
+  shell.tab = 'who';
+  shell.cur = k;
+  model.save();
+}
+
+/// 小視窗：蓋在設定視窗上面，後面不能操作。外框跟原本的獨立視窗一樣。
+class ChildFrame extends StatelessWidget {
+  final String kind;
+  const ChildFrame({super.key, required this.kind});
+  @override
+  Widget build(BuildContext context) {
+    final (title, size) = childSpec[kind]!;
+    final room = MediaQuery.sizeOf(context);
+    final w = clampD(size.width, 300, room.width - 32), h = clampD(size.height, 300, room.height - 32);
+    final content = switch (kind) {
+      'lines' => LinesWin(),
+      'when' => WhenWin(),
+      'import' => ImportWin(),
+      _ => TransferWin(),
+    };
+    final takesFiles = kind == 'import' || kind == 'transfer';
+    Widget box = Container(
+      width: w,
+      height: h,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: p.pane,
+        borderRadius: BorderRadius.circular(isMac ? 14 : 8),
+        border: Border.all(color: p.dark ? const Color(0xff4a4b52) : const Color(0x33000000), width: .5),
+        boxShadow: const [BoxShadow(color: Color(0x47000000), blurRadius: 40, offset: Offset(0, 16))],
+      ),
+      // 關閉鈕：macOS 是左上角的紅黃綠，Windows 是標題列右邊的 ✕
+      child: isMac
+          ? Stack(children: [
+              Positioned.fill(child: DefaultTextStyle(style: body, child: content)),
+              Positioned(left: 20, top: 20, child: Lights(onClose: shell.close)),
+            ])
+          : Column(children: [
+              Container(
+                height: 32,
+                color: p.dark ? const Color(0xff202020) : const Color(0xfff3f3f3),
+                child: Row(children: [
+                  const SizedBox(width: 12),
+                  Expanded(child: t(title, style: body.copyWith(fontSize: 12))),
+                  WinClose(onClose: shell.close),
+                ]),
+              ),
+              Expanded(child: DefaultTextStyle(style: body, child: content)),
+            ]),
+    );
+    if (takesFiles) {
+      box = DropTarget(
+        onDragEntered: (_) {
+          shell.hover = true;
+          model.changed();
+        },
+        onDragExited: (_) {
+          shell.hover = false;
+          model.changed();
+        },
+        onDragDone: (d) {
+          shell.hover = false;
+          model.changed();
+          if (d.files.isNotEmpty && !shell.busy) Bridge.send({'cmd': 'import', 'path': d.files.first.path});
+        },
+        child: box,
+      );
+    }
+    return Semantics(label: tr(title), child: box);
+  }
+}
+
+/// macOS 視窗左上角的紅黃綠按鈕（小視窗只能關閉）
+class Lights extends StatefulWidget {
+  final VoidCallback onClose;
+  const Lights({super.key, required this.onClose});
+  @override
+  State<Lights> createState() => _LightsState();
+}
+
+class _LightsState extends State<Lights> {
+  bool over = false;
+  @override
+  Widget build(BuildContext context) {
+    Widget dot(Color c, {bool close = false}) => Container(
+          width: 12,
+          height: 12,
+          margin: const EdgeInsets.only(right: 8),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: const Color(0x1f000000), width: .5)),
+          child: close && over ? const Icon(Icons.close, size: 9, color: Color(0xff4d0000)) : null,
+        );
+    return MouseRegion(
+      onEnter: (_) => setState(() => over = true),
+      onExit: (_) => setState(() => over = false),
+      child: Row(children: [
+        Tap(onTap: widget.onClose, child: dot(const Color(0xffff5f57), close: true)),
+        dot(p.dark ? const Color(0xff4a4b52) : const Color(0xffd6d6d9)),
+        dot(p.dark ? const Color(0xff4a4b52) : const Color(0xffd6d6d9)),
+      ]),
+    );
+  }
+}
+
+class WinClose extends StatefulWidget {
+  final VoidCallback onClose;
+  const WinClose({super.key, required this.onClose});
+  @override
+  State<WinClose> createState() => _WinCloseState();
+}
+
+class _WinCloseState extends State<WinClose> {
+  bool over = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        onEnter: (_) => setState(() => over = true),
+        onExit: (_) => setState(() => over = false),
+        child: Tap(
+          onTap: widget.onClose,
+          child: Container(
+            width: 46,
+            height: 32,
+            color: over ? const Color(0xffc42b1c) : Colors.transparent,
+            alignment: Alignment.center,
+            child: Icon(Icons.close, size: 16, color: over ? Colors.white : p.ink),
+          ),
+        ),
+      );
+}

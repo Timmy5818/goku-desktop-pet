@@ -1,5 +1,5 @@
 ; 筋斗雲 Windows 安裝檔。只裝給目前的使用者，不需要系統管理員權限。
-; makensis -DVERSION=1.0.0 -DEXE=... -DOUT=... packaging/windows.nsi
+; makensis -DVERSION=1.2.0 -DEXE=... -DUI=<Flutter 的 Release 資料夾> -DOUT=... packaging/windows.nsi
 Unicode true
 !include "MUI2.nsh"
 Name "筋斗雲"
@@ -32,6 +32,8 @@ LangString KEEP ${LANG_JAPANESE} "設定と読み込んだキャラクターも�
 !macro StopApp
   nsExec::Exec 'taskkill /F /IM kintoun.exe'
   Pop $0
+  nsExec::Exec 'taskkill /F /IM kintoun_settings.exe'
+  Pop $0
   Sleep 500
 !macroend
 
@@ -39,7 +41,14 @@ Section
   !insertmacro StopApp
   SetOutPath "$INSTDIR"
   File "/oname=kintoun.exe" "${EXE}"
-  File "/oname=WebView2Loader.dll" "${DLL}"
+  ; 舊版的設定視窗元件，已經不用了
+  Delete "$INSTDIR\WebView2Loader.dll"
+  RMDir /r "$APPDATA\Kintoun\webview"
+  ; 設定視窗（Flutter）放在 settings 資料夾；先清掉舊的，避免留下用不到的檔案
+  RMDir /r "$INSTDIR\settings"
+  SetOutPath "$INSTDIR\settings"
+  File /r "${UI}\*.*"
+  SetOutPath "$INSTDIR"
   File "/oname=LICENSES.txt" "..\docs\THIRD_PARTY.md"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\筋斗雲.lnk" "$INSTDIR\kintoun.exe"
@@ -61,6 +70,7 @@ Section "Uninstall"
   DeleteRegKey HKCU "${UNKEY}"
   Delete "$SMPROGRAMS\筋斗雲.lnk"
   Delete "$INSTDIR\kintoun.exe"
+  RMDir /r "$INSTDIR\settings"
   Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\LICENSES.txt"
   Delete "$INSTDIR\uninstall.exe"
@@ -69,5 +79,4 @@ Section "Uninstall"
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(KEEP)" /SD IDNO IDNO keep
     RMDir /r "$APPDATA\Kintoun"
   keep:
-  RMDir /r "$APPDATA\Kintoun\webview"
 SectionEnd

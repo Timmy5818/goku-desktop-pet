@@ -1,0 +1,55 @@
+// 和 Rust 的管家溝通：標準輸入收、標準輸出送，一行一個 JSON。
+// 管家關掉（輸入斷了）時，畫面也跟著結束，不會留下程序。
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+typedef Handler = void Function(dynamic arg);
+
+class Bridge {
+  static final _on = <String, Handler>{};
+  static final _pics = <String, Future<Uint8List?>>{};
+  static final _wait = <int, Completer<Uint8List?>>{};
+  static int _next = 0;
+
+  /// 管家呼叫畫面裡的函式
+  static void on(String name, Handler h) => _on[name] = h;
+
+  static void start() {
+    on('asset', (a) {
+      final c = _wait.remove(a['id']);
+      final d = a['data'];
+      c?.complete(d is String ? base64Decode(d) : null);
+    });
+    stdin.transform(utf8.decoder).transform(const LineSplitter()).listen(
+      (line) {
+        try {
+          final m = jsonDecode(line);
+          _on[m['call']]?.call(m['arg']);
+        } catch (_) {}
+      },
+      onDone: () => exit(0),
+      onError: (_) => exit(0),
+    );
+  }
+
+  static void send(Map<String, dynamic> m) {
+    try {
+      stdout.writeln(jsonEncode(m));
+    } catch (_) {
+      exit(0); // 管家已經關了
+    }
+  }
+
+  /// 圖片：內建人物、匯入的人物、桌布。同一張只要一次。
+  static Future<Uint8List?> pic(String path) => _pics.putIfAbsent(path, () {
+        final id = _next++;
+        final c = _wait[id] = Completer<Uint8List?>();
+        send({'cmd': 'asset', 'id': id, 'path': path});
+        return c.future;
+      });
+
+  /// 人物或桌布換了，舊的圖不要再用
+  static void forget(bool Function(String path) which) => _pics.removeWhere((k, _) => which(k));
+}

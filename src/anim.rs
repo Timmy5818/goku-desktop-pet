@@ -44,13 +44,6 @@ impl Kind {
             Kind::Gif => "gif",
         }
     }
-    pub fn mime(self) -> &'static str {
-        match self {
-            Kind::WebP => "image/webp",
-            Kind::Png => "image/png",
-            Kind::Gif => "image/gif",
-        }
-    }
 }
 
 type Result<T> = std::result::Result<T, String>;

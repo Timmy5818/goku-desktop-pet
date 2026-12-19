@@ -3,6 +3,8 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 
 #include <memory>
 
@@ -28,6 +30,12 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // 設定視窗：大小、標題、叫到最前面（Dart 的 goku/win）
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
+  double min_w_ = 720, min_h_ = 480;
+  void Fit(double w, double h, bool center);
+  void Front();
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

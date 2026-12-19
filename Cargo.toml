@@ -1,6 +1,6 @@
 [package]
 name = "kintoun"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 rust-version = "1.92"
 description = "筋斗雲：會跟著 Claude Code 工作、睡覺、慶祝"
@@ -27,7 +27,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 dirs = "6"
 auto-launch = "0.5"
-wry = { version = "0.58", default-features = false, features = ["os-webview"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
