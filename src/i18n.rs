@@ -1,4 +1,4 @@
-//! 選單用的文字。設定視窗的翻譯在 ui/i18n.js。
+//! 選單用的文字。設定視窗的翻譯在 app/assets/i18n.json。
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Lang {

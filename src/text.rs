@@ -1,4 +1,4 @@
-//! 把台詞（Markdown＋假名）畫成一張圖，給對話泡泡用。規則與 ui/lines.html 的預覽一致：
+//! 把台詞（Markdown＋假名）畫成一張圖，給對話泡泡用。規則與 app/lib/children.dart 的預覽一致：
 //! 粗體、斜體、刪除線、行內程式碼、標題、清單、`{漢字|かんじ}`。
 //!
 //! 字型只在畫的時候打開，畫完就放掉，平常不佔記憶體。
@@ -123,7 +123,7 @@ pub fn visible_len(text: &str) -> usize {
         .sum()
 }
 
-/// 可以顯示嗎。規則同 ui/lines.html 的 bad()
+/// 可以顯示嗎。規則同 app/lib/children.dart 的 badLine()
 pub fn showable(text: &str) -> bool {
     let link = text.contains("](");
     let table = text

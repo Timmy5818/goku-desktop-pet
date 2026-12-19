@@ -1,11 +1,18 @@
 ---
 name: goku-pet-dev
-description: 開發、修改、測試、打包或發布「悟空桌面寵物」時使用（Rust，Windows + macOS）。包含架構、不能改壞的規則、踩過的坑、換動畫與台詞的流程、發布前檢查。改任何程式、動畫、台詞、安裝檔之前先讀。
+description: 開發、修改、測試、打包或發布「悟空桌面寵物」時使用（Rust＋Flutter，Windows + macOS）。包含架構、不能改壞的規則、踩過的坑、換動畫與台詞的流程、發布前檢查。改任何程式、動畫、台詞、安裝檔之前先讀。
 ---
 
 # 悟空桌面寵物開發指南
 
-一個 Rust 執行檔，動畫、字型、圖示全部包在裡面。只有 `src/platform/` 分系統，其他都共用。
+悟空本體是一個 Rust 執行檔，動畫、字型、圖示全部包在裡面。只有 `src/platform/` 分系統，其他都共用。
+設定視窗的**畫面**是 Flutter（`app/`），平常不執行，打開設定時才啟動，關掉就整個結束：
+
+```
+悟空（goku-pet）⇄ 管家（goku-pet --settings，Rust）⇄ 畫面（GokuSettings／goku_settings.exe，Flutter）
+```
+
+兩段都用標準輸入／輸出傳一行一個 JSON。**資料、檢查、存檔、匯入匯出都在 Rust 的管家**，Flutter 只負責顯示，以及把操作（和選好的檔案路徑）傳回來。能用 Rust 做的就不要寫在 Dart。
 
 | 檔案 | 負責什麼 |
 |---|---|
@@ -20,7 +27,9 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 | `src/text.rs`、`canvas.rs` | 台詞排版（Markdown、假名）；畫人物與泡泡 |
 | `src/layout.rs` | 位置計算。**純計算，有測試** |
 | `src/link.rs` | 悟空 ↔ 設定視窗的訊息（一行一個 JSON） |
-| `src/settings_window.rs` | 設定視窗，是**另一個程序**；畫面在 `ui/` |
+| `src/settings_window.rs` | 設定視窗的管家：打開畫面、處理畫面送來的指令、提供圖片 |
+| `app/lib/` | 設定視窗的畫面（Dart）。`ui.dart` 共用元件、`pages.dart` 五個分頁、`children.dart` 台詞／顯示時機／匯入／備份 |
+| `app/macos/Runner/MainFlutterWindow.swift`、`app/windows/runner/flutter_window.cpp` | 視窗本身：大小、標題、紅黃綠按鈕位置、叫到最前面（Dart 的 `goku/win`） |
 | `src/wallpaper.rs`、`update.rs`、`i18n.rs`、`menu.rs` | 桌布縮圖、檢查更新、選單翻譯、選單 |
 | `src/platform/{mac,win}.rs` | 視窗、滑鼠、螢幕、執行中的程式。兩邊的函式必須一樣 |
 
@@ -37,7 +46,8 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 7. **通知不能妨礙 AI 工具。** Copilot 的 `preToolUse` 在指令失敗時會**拒絕使用工具**，所以絕對不能用；Antigravity 一定要回 `{}`，不能回 `allow`（會略過權限確認）。
 8. **設定只有悟空在存檔。** 設定視窗送整份設定過來；位置（`origin`）例外，永遠以悟空手上的為準。
 9. 匯入的檔案、備份、設定檔都當成不可信：先檢查尺寸再解碼、ZIP 防路徑跳脫、有一個不合格就整套不匯入。備份匯入後 AI 連動一律是關的。
-10. 設定視窗關掉後不能留下任何程序。
+10. 設定視窗關掉後不能留下任何程序：畫面關了 → 管家讀到斷線就結束；悟空關了 → 管家結束時會關掉畫面。
+11. **設定視窗的外觀要和原本一樣**（`docs/settings-*.png`）。改畫面後用自動截圖逐頁比對（見下面）。
 
 ## 踩過的坑
 
@@ -52,14 +62,20 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 - 寫進 Claude Code 的路徑要用 `/`，因為它用 Git Bash 執行，`\` 會被吃掉。
 - 解除安裝前要先 `--remove-hooks`，不然 Claude Code 之後會一直找不到程式。
 
-**設定視窗（wry）**
-- 一定要用 `build_as_child`。`build` 會換掉 winit 的內容層，切換視窗時 winit 會當掉。
-- 子視窗要擋住後面：Windows 用 `EnableWindow`，macOS 靠掛成子視窗＋網頁的 `inert`＋把焦點彈回去。關閉時**先解鎖主視窗再關子視窗**，順序反了 Windows 會把焦點交給別的程式。
-- 視窗之間傳資料走 IPC（`child:` → `onChild`），內容一律先網址編碼，並通過 `safe()` 檢查才放進程式碼。
-- macOS 的桌布要「拍桌布那一層」（`wallpaper.rs`）。讀檔案路徑不可靠：輪播桌布只會拿到資料夾。不需要螢幕錄製權限。
-- 頁面載入途中送過去的消息會遺失，所以每頁最後都要送 `ready`，收到後再送一次狀態。
-- macOS 的紅黃綠按鈕位置是自己移的，系統改大小、切換焦點時會重排，要再呼叫 `place_traffic_lights`。
+**設定視窗（Flutter）**
+- macOS 一定要用 **Skia**（`Info.plist` 的 `FLTEnableImpeller` = false）。新的 Impeller 在 Intel 內顯上要多用約 140 MB。
+- Flutter 3.50 起 Material 元件搬到 `material_ui` 套件，`import 'package:material_ui/material_ui.dart'`，不要用 `flutter/material.dart`。
+- 頁面用 `const` 建構會**不重畫**（設定變了畫面沒反應）。會讀 `model` 的元件不要加 `const`。
+- 視窗被其他視窗完全蓋住時，系統會暫停重畫；自動截圖裡用 `scheduleForcedFrame()` 強迫重畫。
+- 管家要等**悟空送來第一份設定**才打開畫面；畫面準備好送 `ready`，管家回 `init`（全部資料）。
+- 圖片（人物、桌布）由畫面用 `asset` 向管家要，Base64 傳回來。路徑只接受 `thumb|clip/<id>/<狀態>`、`wallpaper/<n>`，有測試。
+- 選檔案用 Flutter 的 `file_selector`（系統原生的選檔視窗），選好把路徑送給管家。拖放檔案用 `desktop_drop`。
+- 小視窗（台詞、顯示時機、匯入、備份）蓋在設定視窗上面，後面變暗不能操作；Esc 關閉。外框照原本的獨立視窗畫：macOS 有紅黃綠、Windows 有標題列和 ✕。
+- macOS 的沙盒（App Sandbox）要關掉，不然讀不到使用者選的檔案、也寫不了截圖。
+- macOS 的紅黃綠按鈕位置是自己移的（`placeLights`），系統改大小、切換焦點時會重排，要再放一次。
+- macOS 的桌布要「拍桌布那一層」（`wallpaper.rs`），而且要在主執行緒；管家的事件迴圈就在主執行緒跑。
 - 設定畫面的圖用 `tools/make_ui_images.py` 產生的小圖，不要直接放 `assets/clips` 的無損原檔，會很卡。
+- Flutter 官方表示之後的版本只能在 Apple 晶片的 Mac 上打包；正式發布本來就用雲端打包，不受影響。
 
 **macOS**
 - 系統座標往上為正，程式裡往下為正，只在 `mac.rs` 換算。
@@ -73,8 +89,17 @@ description: 開發、修改、測試、打包或發布「悟空桌面寵物」�
 **換動畫**：準備 800×800、透明背景、頭尾相接的 `goku-<狀態>.mov` → `tools/make_clips.py <資料夾>`（無損壓縮，一支約 5 分鐘）→ 圖示要更新就跑 `tools/make_icon.py` → `cargo test`。
 速度寫在 `make_clips.py` 的 `FPS`。五支動畫要同一套衣服、腳踩同一條線（底部往上 42 px）。
 
-**改設定視窗的文字**：畫面寫中文原文，翻譯放 `ui/i18n.js`（有數字或名稱的放 `RULES`）。日文、英文都要補；漏掉的會記在 `window.MISS`。使用者自己取的名字要包 `data-raw`，不然會被翻譯，也一定要 `esc()`。
-`ui/lines.html` 的 Markdown 規則要和 `src/text.rs` 一致。
+**改設定視窗的文字**：畫面寫中文原文，用 `t('中文')` 或 `tr('中文')`；翻譯放 `app/assets/i18n.json`（`dict` 是中文 →［日文, 英文］，有數字或名稱的放 `rules`）。日文、英文都要補；漏掉的會記在 `missing`。使用者自己取的名字**不要**經過 `tr()`。
+`app/lib/children.dart` 的 Markdown 規則（`inline`、`badLine`）要和 `src/text.rs` 一致。
+
+**改設定畫面後**：`cd app && ../.tools/flutter/bin/flutter analyze`，再做一次 `flutter build macos --release`（開發時管家會自動用 `app/build` 裡的）。
+
+**自動截圖比對**：
+```bash
+GOKU_SHOT=<資料夾> GOKU_SHOT_SEQ=misc,ai,who,who:working,look,about,child:lines:idle,child:when:idle,child:import:pack,child:transfer:export \
+  GOKU_PET_DIR=<測試設定資料夾> target/release/goku-pet --settings-alone
+```
+每一頁存成一張圖（不含系統的紅黃綠按鈕），拿去和 `docs/settings-*.png` 並排比對。
 
 **單獨開設定視窗**（不用悟空，直接讀寫設定檔）：`goku-pet --settings-alone [lines:狀態|when:狀態|import:pack|transfer:export]`
 
@@ -91,20 +116,27 @@ cargo run --release -- --snapshot out.webp happy 17 280 '{悟空|ごくう}！' 
 
 ## 發布
 
+**一律用雲端打包**（`.github/workflows/build.yml`）：推上 `v<版本>` 標籤或手動執行，Windows 與 Mac 都在 GitHub 上做，結果在那次執行的 Artifacts。
+
 ```bash
-tools/setup-mac.sh      # 第一次才要；不要改用 brew 裝，Intel Mac 會從頭編譯還會換掉系統的 python3
-cargo test && cargo clippy -- -D warnings
-tools/package.sh        # dist/ 產出 Intel、Apple 晶片、Windows 安裝檔與免安裝版
-gh release create v<版本> dist/GokuPet-<版本>-* dist/SHA256SUMS.txt
+cargo test && cargo clippy -- -D warnings && (cd app && ../.tools/flutter/bin/flutter analyze)
+git tag v<版本> && git push origin v<版本>           # 觸發雲端打包
+gh run download <執行編號> -D dist/<版本>             # 下載做好的檔案，實機測過再發布
+(cd dist/<版本> && shasum -a 256 GokuPet-* > SHA256SUMS.txt)
+gh release create v<版本> dist/<版本>/*
 ```
+
+在 Mac 上自己做 dmg：`tools/setup-mac.sh`（第一次；不要改用 brew 裝，Intel Mac 會從頭編譯還會換掉系統的 python3），再 `tools/package.sh`。
+Flutter 放在 `.tools/flutter`（官方壓縮檔，不用 brew），版本要和 `build.yml` 的 `FLUTTER_VERSION` 一樣。
 
 發布前確認：
 - [ ] `Cargo.toml` 版本改了，README 的版本與下載連結也對
 - [ ] 有加減套件就重跑 `tools/licenses.py`
-- [ ] Windows 的安裝檔與免安裝版都有 `WebView2Loader.dll`
+- [ ] Windows 的安裝檔與免安裝版都有 `settings\` 資料夾（Flutter 的畫面）；Mac 的 App 裡有 `Contents/Resources/GokuSettings.app`
 - [ ] `cargo test`、`cargo clippy` 都過
 - [ ] **Windows 和 macOS 都真的打開看過**，不是只有編譯成功
 - [ ] 五種狀態、四種大小、自動置右、拖曳、右鍵選單
+- [ ] 設定視窗：打開、每一頁、小視窗、關掉後沒有留下程序；記憶體和上一版比沒有變多
 - [ ] Windows：安裝 → 開啟 → 解除安裝，沒有留下開機啟動和 Claude Code 通知
 - [ ] `strings` 檢查執行檔，沒有自己的使用者路徑
 - [ ] git 提交的作者信箱是 GitHub 的 noreply

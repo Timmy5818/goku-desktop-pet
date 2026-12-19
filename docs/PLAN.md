@@ -36,7 +36,7 @@
 - 視窗不透明；浮起的側欄、淺灰卡片、系統藍，其他顏色越少越好。
 - macOS 的拉條、開關照 macOS 26 原生控制項按住時的畫面用 CSS 做出 Liquid Glass 樣子（逐格對照過）；Windows 用系統原生拉條。**不要用 WebKit 的 `-apple-visual-effect`**：那是給大面板的玻璃，套在小按鈕上會糊成一團，下拉選單外圍也會多出一塊。
 - 狀態列用線條圖示，不放使用者上傳的圖，避免過大或破圖；同一頁只有一個預覽會動。
-- AI 工具用正式 logo（`ui/logo/`，來自 MIT 授權的 [lobe-icons](https://github.com/lobehub/lobe-icons)），「關於」要註明標誌屬於各公司。
+- AI 工具用正式 logo（`app/assets/logo/`，來自 MIT 授權的 [lobe-icons](https://github.com/lobehub/lobe-icons)），「關於」要註明標誌屬於各公司。
 - 文字一律寫「人物」，不綁定單一角色。正式名稱和 logo 還沒決定，「關於」暫時沿用「悟空桌面寵物」。
 - 介面語言：跟隨系統、繁體中文、日本語、English。
 
