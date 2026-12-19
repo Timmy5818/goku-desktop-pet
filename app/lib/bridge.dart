@@ -17,10 +17,18 @@ class Bridge {
   static void on(String name, Handler h) => _on[name] = h;
 
   static void start() {
-    on('asset', (a) {
+    on('asset', (a) async {
       final c = _wait.remove(a['id']);
-      final d = a['data'];
-      c?.complete(d is String ? base64Decode(d) : null);
+      final f = a['file'];
+      if (f is! String) return c?.complete(null);
+      try {
+        final file = File(f);
+        final b = await file.readAsBytes();
+        file.delete().ignore();
+        c?.complete(b);
+      } catch (_) {
+        c?.complete(null);
+      }
     });
     stdin.transform(utf8.decoder).transform(const LineSplitter()).listen(
       (line) {

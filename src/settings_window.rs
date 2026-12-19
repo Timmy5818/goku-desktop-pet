@@ -210,6 +210,11 @@ impl Drop for Ui {
     }
 }
 
+/// 給畫面讀的圖片暫存；設定視窗關掉時整個刪掉
+fn ui_cache() -> PathBuf {
+    std::env::temp_dir().join(format!("kintoun-ui-{}", std::process::id()))
+}
+
 fn undo_file() -> PathBuf {
     config::dir().join("before-import.json")
 }
@@ -359,9 +364,14 @@ impl Settings {
                 self.call("init", &i);
             }
             Cmd::Asset { id, path } => {
-                use base64_lite as b64;
-                let data = asset(&path).map(|b| b64::encode(&b));
-                self.call("asset", &json!({"id": id, "data": data}));
+                // 圖片寫成暫存檔讓畫面自己讀：幾 MB 的圖如果塞進文字訊息，畫面那邊要多用好幾倍記憶體
+                let file = asset(&path).and_then(|b| {
+                    let f = ui_cache().join(format!("{id}"));
+                    fs::create_dir_all(ui_cache()).ok()?;
+                    fs::write(&f, b).ok()?;
+                    Some(f)
+                });
+                self.call("asset", &json!({"id": id, "file": file}));
             }
             Cmd::Save { config } => self.store(*config, false),
             Cmd::Open { kind, arg } => {
@@ -552,27 +562,8 @@ pub fn run(linked: bool, start: &str) {
             break;
         }
     }
-}
-
-/// 不想為了圖片多加一個套件：標準的 Base64
-mod base64_lite {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    pub fn encode(b: &[u8]) -> String {
-        let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
-        for c in b.chunks(3) {
-            let n = (u32::from(c[0]) << 16)
-                | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
-                | u32::from(*c.get(2).unwrap_or(&0));
-            for i in 0..4 {
-                if i <= c.len() {
-                    s.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
-                } else {
-                    s.push('=');
-                }
-            }
-        }
-        s
-    }
+    drop(app.ui.take());
+    let _ = fs::remove_dir_all(ui_cache());
 }
 
 #[cfg(test)]
@@ -609,14 +600,5 @@ mod tests {
             }
         ));
         assert!(serde_json::from_str::<Cmd>(r#"{"cmd":"run","arg":"rm"}"#).is_err());
-    }
-
-    #[test]
-    fn base64_matches_standard() {
-        assert_eq!(base64_lite::encode(b""), "");
-        assert_eq!(base64_lite::encode(b"f"), "Zg==");
-        assert_eq!(base64_lite::encode(b"fo"), "Zm8=");
-        assert_eq!(base64_lite::encode(b"foo"), "Zm9v");
-        assert_eq!(base64_lite::encode(b"foobar"), "Zm9vYmFy");
     }
 }
