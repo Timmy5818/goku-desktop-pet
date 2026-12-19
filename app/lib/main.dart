@@ -1,0 +1,95 @@
+// 設定視窗的畫面。資料、檢查、存檔都在 Rust 的管家那邊（src/settings_window.rs），
+// 這裡只負責顯示，以及把你的操作傳回去。
+import 'dart:io';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'bridge.dart';
+import 'i18n.dart';
+import 'model.dart';
+import 'shell.dart';
+import 'shot.dart';
+import 'ui.dart';
+import 'win.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // 解碼好的圖最多留 24 MB（預設 100 MB）；人物都已經縮成顯示大小，夠用了
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 60
+    ..maximumSizeBytes = 24 << 20;
+  // 顯示卡那邊的暫存也設上限（預設會留到幾百 MB）；設定畫面不需要那麼多
+  SystemChannels.skia.invokeMethod('Skia.setResourceCacheMaxBytes', 16 << 20);
+  await loadI18n();
+  Bridge.on('init', (a) {
+    model.init = Map<String, dynamic>.from(a)..['mac'] = Platform.isMacOS;
+    model.data(a, force: true);
+    model.status(a['status']);
+    model.ready = true;
+    shell.begin(a['start'] ?? '');
+    Win.setup();
+    autoShots();
+  });
+  Bridge.on('onData', (d) {
+    final z = model.c['scale'], l = lang;
+    model.data(d);
+    if (z != model.c['scale']) Win.fit();
+    if (l != lang) Win.title();
+  });
+  Bridge.on('onStatus', (s) => shell.onStatus(s));
+  Bridge.on('onResult', (o) => shell.onResult(o));
+  Bridge.on('onBusy', (b) => shell.onBusy(b == true));
+  Bridge.on('onUpdate', (r) => shell.onUpdate(r));
+  Bridge.on('focus', (_) => Win.focus());
+  Bridge.start();
+  Bridge.send({'cmd': 'ready'});
+  runApp(const Root());
+}
+
+class Root extends StatelessWidget {
+  const Root({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: model,
+        builder: (context, _) {
+          if (!model.ready) return const SizedBox();
+          p = Pal(MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+          final z = (model.c['scale'] as num? ?? 100) / 100;
+          return MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: ThemeData(
+              brightness: p.dark ? Brightness.dark : Brightness.light,
+              scaffoldBackgroundColor: p.pane,
+              fontFamily: baseFont,
+              fontFamilyFallback: fonts,
+              splashFactory: NoSplash.splashFactory,
+              highlightColor: Colors.transparent,
+              hoverColor: Colors.transparent,
+              textSelectionTheme: TextSelectionThemeData(selectionColor: p.blue.withValues(alpha: .3), cursorColor: p.blue),
+            ),
+            // 畫面不是網頁：沒有重新整理，Esc 交給小視窗關閉
+            shortcuts: {
+              ...WidgetsApp.defaultShortcuts,
+              const SingleActivator(LogicalKeyboardKey.escape): const DoNothingAndStopPropagationIntent(),
+            },
+            builder: (context, child) => RepaintBoundary(key: shotKey, child: Zoom(z, child!)),
+            home: const Shell(),
+          );
+        },
+      );
+}
+
+/// 介面縮放：整個畫面等比例放大，跟原本網頁的縮放一樣
+class Zoom extends StatelessWidget {
+  final double z;
+  final Widget child;
+  const Zoom(this.z, this.child, {super.key});
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, b) {
+        final w = b.maxWidth / z, h = b.maxHeight / z;
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(size: Size(w, h), padding: mq.padding / z),
+          child: FittedBox(fit: BoxFit.fill, alignment: Alignment.topLeft, child: SizedBox(width: w, height: h, child: child)),
+        );
+      });
+}

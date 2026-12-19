@@ -1,0 +1,48 @@
+// 視窗本身：大小、標題、拉動、叫到最前面。實作在 macos/Runner 與 windows/runner 裡。
+import 'dart:io';
+import 'dart:math' as math;
+import 'package:flutter/services.dart';
+import 'i18n.dart';
+import 'model.dart';
+
+class Win {
+  static const _ch = MethodChannel('goku/win');
+  static const main = Size(980, 700);
+
+  static double get zoom => (model.c['scale'] as num? ?? 100) / 100;
+
+  static String get name => tr('設定');
+
+  /// 第一次拿到資料：決定大小、標題，然後才顯示（避免閃一下空白）
+  static Future<void> setup() async {
+    final z = zoom;
+    await _ch.invokeMethod('setup', {
+      'title': name,
+      'w': main.width * math.max(1, z),
+      'h': main.height * math.max(1, z),
+      'minW': math.min(main.width, 720) * math.min(z, 1.4),
+      'minH': 480.0,
+      'zoom': z,
+    });
+  }
+
+  /// 放大時視窗跟著變大，內容才不會擠成一團；但不超過螢幕
+  static Future<void> fit() async {
+    final z = zoom;
+    await _ch.invokeMethod('fit', {
+      'w': main.width * math.max(1, z),
+      'h': main.height * math.max(1, z),
+      'minW': math.min(main.width, 720) * math.min(z, 1.4),
+      'minH': 480.0,
+      'zoom': z,
+    });
+  }
+
+  static Future<void> title() => _ch.invokeMethod('title', {'title': name});
+  static Future<void> focus() => _ch.invokeMethod('focus');
+
+  /// macOS 的標題列藏起來了，按住空白處可以拉動視窗
+  static Future<void> drag() async {
+    if (Platform.isMacOS) await _ch.invokeMethod('drag');
+  }
+}

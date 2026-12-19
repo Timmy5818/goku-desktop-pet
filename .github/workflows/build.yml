@@ -1,0 +1,66 @@
+# 雲端打包：Windows 安裝檔、免安裝版，以及 Mac 的兩個 dmg。
+# 推上 v* 標籤或手動執行；做好的檔案在這次執行的 Artifacts 裡，確認後再放上 Releases。
+name: build
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+env:
+  FLUTTER_VERSION: 3.50.3
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter config --no-analytics | Out-Null
+          $V = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          cargo build --release
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location app; flutter build windows --release --build-name=$V; if ($LASTEXITCODE) { exit 1 }; Pop-Location
+          $NSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $NSIS)) { choco install nsis -y --no-progress | Out-Null }
+          New-Item -ItemType Directory dist -Force | Out-Null
+          $UI = "$PWD\app\build\windows\x64\runner\Release"
+          & $NSIS -V2 -INPUTCHARSET UTF8 "-DVERSION=$V" "-DEXE=$PWD\target\release\goku-pet.exe" "-DUI=$UI" "-DOUT=$PWD\dist\GokuPet-$V-Windows-x64-Setup.exe" packaging\windows.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          $Z = "$env:RUNNER_TEMP\portable"; New-Item -ItemType Directory $Z | Out-Null
+          Copy-Item target\release\goku-pet.exe $Z
+          Copy-Item -Recurse $UI "$Z\settings"
+          Copy-Item docs\THIRD_PARTY.md "$Z\LICENSES.txt"
+          Compress-Archive -Path "$Z\*" -DestinationPath "dist\GokuPet-$V-Windows-x64-Portable.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build
+        run: |
+          flutter config --no-analytics > /dev/null
+          zsh tools/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.dmg
