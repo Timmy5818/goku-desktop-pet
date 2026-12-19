@@ -43,12 +43,17 @@ class Bridge {
   }
 
   /// 圖片：內建人物、匯入的人物、桌布。同一張只要一次。
-  static Future<Uint8List?> pic(String path) => _pics.putIfAbsent(path, () {
-        final id = _next++;
-        final c = _wait[id] = Completer<Uint8List?>();
-        send({'cmd': 'asset', 'id': id, 'path': path});
-        return c.future;
-      });
+  /// 大的（動畫原檔、桌布）不留，用完就還給系統；小圖才留著。
+  static Future<Uint8List?> pic(String path) {
+    Future<Uint8List?> ask() {
+      final id = _next++;
+      final c = _wait[id] = Completer<Uint8List?>();
+      send({'cmd': 'asset', 'id': id, 'path': path});
+      return c.future;
+    }
+
+    return path.startsWith('thumb/') ? _pics.putIfAbsent(path, ask) : ask();
+  }
 
   /// 人物或桌布換了，舊的圖不要再用
   static void forget(bool Function(String path) which) => _pics.removeWhere((k, _) => which(k));
