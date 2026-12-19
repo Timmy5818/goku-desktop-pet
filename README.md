@@ -9,6 +9,7 @@
 [![Release](https://img.shields.io/github/v/release/Timmy5818/kintoun?label=下載)](https://github.com/Timmy5818/kintoun/releases/latest)
 ![平台](https://img.shields.io/badge/平台-Windows%20x64%20%7C%20macOS%20Intel%20%7C%20macOS%20Apple%20晶片-blue)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange)
+![Flutter](https://img.shields.io/badge/設定視窗-Flutter-02569B)
 
 <img src="docs/working.webp" width="260" alt="工作中的悟空"> <img src="docs/happy.webp" width="260" alt="開心的悟空"> <img src="docs/sleeping.webp" width="260" alt="睡著的悟空">
 
@@ -30,14 +31,14 @@
 
 ## 下載與安裝
 
-目前最新版：**1.1.0**。點檔名就能下載，其他版本在 [Releases](https://github.com/Timmy5818/kintoun/releases)。
+目前最新版：**1.2.0**。點檔名就能下載，其他版本在 [Releases](https://github.com/Timmy5818/kintoun/releases)。
 
 | 你的電腦 | 檔案 |
 |---|---|
-| Windows 10／11（64 位元） | **[Kintoun-1.1.0-Windows-x64-Setup.exe](https://github.com/Timmy5818/kintoun/releases/download/v1.1.0/Kintoun-1.1.0-Windows-x64-Setup.exe)**（安裝檔） |
-| Windows，不想安裝 | **[Kintoun-1.1.0-Windows-x64-Portable.zip](https://github.com/Timmy5818/kintoun/releases/download/v1.1.0/Kintoun-1.1.0-Windows-x64-Portable.zip)**（解壓縮就能用，兩個檔案要放在一起） |
-| Mac，Apple 晶片（M1 之後） | **[Kintoun-1.1.0-macOS-AppleSilicon.dmg](https://github.com/Timmy5818/kintoun/releases/download/v1.1.0/Kintoun-1.1.0-macOS-AppleSilicon.dmg)** |
-| Mac，Intel | **[Kintoun-1.1.0-macOS-Intel.dmg](https://github.com/Timmy5818/kintoun/releases/download/v1.1.0/Kintoun-1.1.0-macOS-Intel.dmg)** |
+| Windows 10／11（64 位元） | **[Kintoun-1.2.0-Windows-x64-Setup.exe](https://github.com/Timmy5818/kintoun/releases/download/v1.2.0/Kintoun-1.2.0-Windows-x64-Setup.exe)**（安裝檔） |
+| Windows，不想安裝 | **[Kintoun-1.2.0-Windows-x64-Portable.zip](https://github.com/Timmy5818/kintoun/releases/download/v1.2.0/Kintoun-1.2.0-Windows-x64-Portable.zip)**（解壓縮就能用，資料夾裡的檔案要放在一起） |
+| Mac，Apple 晶片（M1 之後） | **[Kintoun-1.2.0-macOS-AppleSilicon.dmg](https://github.com/Timmy5818/kintoun/releases/download/v1.2.0/Kintoun-1.2.0-macOS-AppleSilicon.dmg)** |
+| Mac，Intel | **[Kintoun-1.2.0-macOS-Intel.dmg](https://github.com/Timmy5818/kintoun/releases/download/v1.2.0/Kintoun-1.2.0-macOS-Intel.dmg)** |
 
 > Mac 不確定是哪一種？左上角蘋果選單 → 關於這台 Mac，看「晶片」或「處理器」。需要 macOS 11 以上。
 
@@ -154,26 +155,29 @@ Windows 上是同樣的畫面：
 
 大小 200～360、畫面縮放 100% 時的實測。人物越大、螢幕縮放越高，用量會多一些。
 
-**設定視窗打開時**會另外用到系統的網頁元件：Windows 約 300 MB，macOS 約 75 MB。它是獨立的程序，關掉就全部歸還。
+**設定視窗打開時**另外會用到：
+
+| | 剛打開 | 每一頁都看過、匯入過檔案 |
+|---|---|---|
+| Windows 11 | 約 130 MB | 約 170 MB |
+| macOS（Intel） | 約 50 MB | 約 130 MB |
+
+設定視窗是獨立的程式，關掉就全部歸還。1.1.0 以前用系統的網頁元件，Windows 上要約 300 MB。
 
 省資源的方法：動畫先縮成要顯示的大小，壓縮後放在記憶體，播到哪一格才解開哪一格；視窗完全被蓋住時（macOS）不重畫。
 
 ## 自己編譯
 
-需要 [Rust](https://rustup.rs) 1.92 以上：
+需要 [Rust](https://rustup.rs) 1.92 以上；設定視窗另外需要 [Flutter](https://docs.flutter.dev/get-started/install) 3.50：
 
 ```bash
 git clone https://github.com/Timmy5818/kintoun.git
 cd kintoun
+(cd app && flutter build macos --release)   # Windows 改成 flutter build windows --release
 cargo run --release
 ```
 
-在 Mac 上一次做出所有平台的安裝檔：
-
-```bash
-tools/setup-mac.sh   # 第一次才需要，工具都放在專案的 .tools/
-tools/package.sh     # 產出在 dist/
-```
+正式的安裝檔由 GitHub 雲端打包（`.github/workflows/build.yml`）。在 Mac 上自己做 dmg：`tools/setup-mac.sh`（第一次）→ `tools/package.sh`。
 
 <details>
 <summary><b>程式架構</b></summary>
@@ -189,20 +193,19 @@ src/library.rs          人物、整套匯入匯出、備份
 src/anim.rs  clip.rs    解開動畫、檢查規格、播放
 src/text.rs  canvas.rs  台詞排版、畫人物和泡泡
 src/layout.rs           位置計算（自動置右、不超出螢幕）
-src/settings_window.rs  設定視窗（獨立程序），畫面在 ui/
+src/settings_window.rs  設定視窗的資料與檢查（獨立程序）
+app/                    設定視窗的畫面（Flutter）
 src/platform/           Windows 與 macOS 各自的部分
 assets/  tools/         動畫與圖示；做素材、打包
 ```
 
-除了 `src/platform/`，兩個平台共用同一份程式。
+除了 `src/platform/` 和 `app/` 裡的視窗設定，兩個平台共用同一份程式。
 要修改的話，請先看 [開發指南](.claude/skills/kintoun-dev/SKILL.md)，用 Claude Code 開發時會自動讀取。
 </details>
 
 ## 常見問題
 
 **悟空不見了？** 系統圖示 → 回到右下角。還是看不到，把「顯示層級」改成「最上層」。
-
-**Windows 的設定視窗打不開？** 需要 Microsoft Edge WebView2，Windows 11 已內建；少數 Windows 10 要[自己安裝](https://go.microsoft.com/fwlink/p/?LinkId=2124703)。悟空本身不受影響。
 
 **設定存在哪裡？** Windows：`%APPDATA%\Kintoun`；macOS：`~/Library/Application Support/Kintoun`。
 
