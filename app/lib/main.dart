@@ -17,6 +17,8 @@ Future<void> main() async {
   PaintingBinding.instance.imageCache
     ..maximumSize = 60
     ..maximumSizeBytes = 24 << 20;
+  // 顯示卡那邊的暫存也設上限（預設會留到幾百 MB）；設定畫面不需要那麼多
+  SystemChannels.skia.invokeMethod('Skia.setResourceCacheMaxBytes', 16 << 20);
   await loadI18n();
   Bridge.on('init', (a) {
     model.init = Map<String, dynamic>.from(a)..['mac'] = Platform.isMacOS;
