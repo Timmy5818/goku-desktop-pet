@@ -29,9 +29,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   project.set_impeller_switch(env(L"GOKU_RENDER") == L"impeller" ? flutter::ImpellerSwitch::Enabled
                               : env(L"GOKU_RENDER") == L"default" ? flutter::ImpellerSwitch::Default
                                                                    : flutter::ImpellerSwitch::Disabled);
+  // 實測（三張顯示卡的電腦）：Skia＋不指定顯示卡最省，約 128 MB；Impeller 或指定內顯要多 30～90 MB
   project.set_gpu_preference(env(L"GOKU_GPU") == L"high"  ? flutter::GpuPreference::HighPerformancePreference
-                             : env(L"GOKU_GPU") == L"any" ? flutter::GpuPreference::NoPreference
-                                                          : flutter::GpuPreference::LowPowerPreference);
+                             : env(L"GOKU_GPU") == L"low" ? flutter::GpuPreference::LowPowerPreference
+                                                          : flutter::GpuPreference::NoPreference);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
