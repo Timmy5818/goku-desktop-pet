@@ -603,17 +603,33 @@ class Pic extends StatelessWidget {
   final AlignmentGeometry align;
   const Pic(this.path, {super.key, this.width, this.height, this.fit = BoxFit.contain, this.align = Alignment.center});
   @override
-  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
-        key: ValueKey(path),
-        future: Bridge.pic(path),
-        builder: (c, s) => SizedBox(
-          width: width,
-          height: height,
-          child: s.data == null
-              ? null
-              : Image.memory(s.data!, fit: fit, alignment: align, gaplessPlayback: true, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => const SizedBox()),
-        ),
-      );
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        // 只解碼成畫面上需要的大小：800×800 的動畫縮成 72 點的小圖，記憶體差幾十倍
+        final k = MediaQuery.devicePixelRatioOf(context) * ((model.c['scale'] as num? ?? 100) / 100);
+        final w = width ?? (box.maxWidth.isFinite ? box.maxWidth : null);
+        final h = height ?? (box.maxHeight.isFinite ? box.maxHeight : null);
+        final side = [w, h].whereType<double>().fold<double>(0, math.max);
+        final px = side > 0 ? (side * k).ceil() : null;
+        return FutureBuilder<Uint8List?>(
+          key: ValueKey(path),
+          future: Bridge.pic(path),
+          builder: (c, s) => SizedBox(
+            width: width,
+            height: height,
+            child: s.data == null
+                ? null
+                : Image.memory(s.data!,
+                    fit: fit,
+                    alignment: align,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.medium,
+                    // 桌布要填滿，用寬或高較大的那邊；人物是正方形
+                    cacheWidth: fit == BoxFit.cover ? null : px,
+                    cacheHeight: fit == BoxFit.cover ? px : null,
+                    errorBuilder: (_, _, _) => const SizedBox()),
+          ),
+        );
+      });
 }
 
 String thumb(String id, String k) => 'thumb/$id/$k';
