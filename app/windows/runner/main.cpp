@@ -2,6 +2,8 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <string>
+
 #include "flutter_window.h"
 #include "utils.h"
 
@@ -18,6 +20,18 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
+  // 繪圖方式：測試用 GOKU_RENDER=impeller|skia、GOKU_GPU=low|high|any 切換
+  auto env = [](const wchar_t* k) {
+    wchar_t v[32] = {0};
+    GetEnvironmentVariableW(k, v, 32);
+    return std::wstring(v);
+  };
+  project.set_impeller_switch(env(L"GOKU_RENDER") == L"impeller" ? flutter::ImpellerSwitch::Enabled
+                              : env(L"GOKU_RENDER") == L"default" ? flutter::ImpellerSwitch::Default
+                                                                   : flutter::ImpellerSwitch::Disabled);
+  project.set_gpu_preference(env(L"GOKU_GPU") == L"high"  ? flutter::GpuPreference::HighPerformancePreference
+                             : env(L"GOKU_GPU") == L"any" ? flutter::GpuPreference::NoPreference
+                                                          : flutter::GpuPreference::LowPowerPreference);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();

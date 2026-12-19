@@ -13,6 +13,10 @@ import 'win.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 解碼好的圖最多留 24 MB（預設 100 MB）；人物都已經縮成顯示大小，夠用了
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 60
+    ..maximumSizeBytes = 24 << 20;
   await loadI18n();
   Bridge.on('init', (a) {
     model.init = Map<String, dynamic>.from(a)..['mac'] = Platform.isMacOS;
