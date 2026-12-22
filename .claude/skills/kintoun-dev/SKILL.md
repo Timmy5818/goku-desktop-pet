@@ -100,6 +100,9 @@ GOKU_SHOT=<資料夾> GOKU_SHOT_SEQ=misc,ai,who,who:working,look,about,child:lin
   KINTOUN_DIR=<測試設定資料夾> target/release/kintoun --settings-alone
 ```
 每一頁存成一張圖（不含系統的紅黃綠按鈕），拿去和 `docs/settings-*.png` 並排比對。
+`scroll:像素` 可以把目前頁面捲下去。這種截圖只有 Flutter 畫的部分，**macOS 的開關是系統元件，不會出現在圖裡**；要看整個視窗（含開關）另外加 `GOKU_WINSHOT=<資料夾>`，每 2 秒存一張真正的視窗畫面。再加 `GOKU_PRESSTEST=1` 會在 5 秒後對第 2 個開關按住、拖過去拖回來再放開，每 40ms 存一張，用來檢查開關動畫。
+
+**macOS 的開關是系統真正的 NSSwitch**（`MainFlutterWindow.swift` 的 `NativeSwitchView`，Dart 端 `ui.dart` 的 `_MacSw` 用 `AppKitView` 放進來）。自己畫怎麼調都不像（按住變玻璃、拖曳、果凍感），所以不要改回自己畫。Windows 的開關還是 Flutter 畫的。
 
 **單獨開設定視窗**（不用悟空，直接讀寫設定檔）：`kintoun --settings-alone [lines:狀態|when:狀態|import:pack|transfer:export]`
 

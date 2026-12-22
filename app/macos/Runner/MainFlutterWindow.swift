@@ -17,6 +17,7 @@ class MainFlutterWindow: NSWindow {
     orderOut(nil) // 拿到資料再顯示，避免閃一下空白
 
     RegisterGeneratedPlugins(registry: vc)
+    vc.registrar(forPlugin: "GokuSwitch").register(NativeSwitchFactory(messenger: vc.engine.binaryMessenger), withId: "goku/switch")
     let ch = FlutterMethodChannel(name: "goku/win", binaryMessenger: vc.engine.binaryMessenger)
     ch.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { return result(nil) }
@@ -48,7 +49,67 @@ class MainFlutterWindow: NSWindow {
     for n in [NSWindow.didResizeNotification, NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
       NotificationCenter.default.addObserver(forName: n, object: self, queue: .main) { [weak self] _ in self?.placeLights() }
     }
+    // 開發用：GOKU_WINSHOT=資料夾 時每 2 秒把整個視窗（含系統開關）存成圖
+    if let dir = ProcessInfo.processInfo.environment["GOKU_WINSHOT"] {
+      var n = 0
+      Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        guard let self = self, self.isVisible,
+              let f = dlsym(dlopen(nil, RTLD_NOW), "CGWindowListCreateImage") else { return }
+        typealias Cap = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        let cap = unsafeBitCast(f, to: Cap.self)
+        if let img = cap(.null, 1 << 3, UInt32(self.windowNumber), 1 << 3 | 1 << 0)?.takeRetainedValue() {
+          try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?
+            .write(to: URL(fileURLWithPath: dir).appendingPathComponent(String(format: "w%02d.png", n)))
+          n += 1
+        }
+      }
+    }
+    // 開發用：GOKU_PRESSTEST=1 時，5 秒後對畫面上第 2 個系統開關按住、拖過去拖回來再拖過去放開，順便每 40ms 存圖
+    if let dir = ProcessInfo.processInfo.environment["GOKU_WINSHOT"], ProcessInfo.processInfo.environment["GOKU_PRESSTEST"] != nil {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.pressTest(dir) }
+    }
     super.awakeFromNib()
+  }
+
+  private func pressTest(_ dir: String) {
+    func all(_ v: NSView) -> [NSSwitch] { (v as? NSSwitch).map { [$0] } ?? v.subviews.flatMap(all) }
+    let sws = all(contentView!.superview!).sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
+    guard sws.count > 1 else { return }
+    let s = sws[1]
+    typealias Cap = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+    let cap = unsafeBitCast(dlsym(dlopen(nil, RTLD_NOW), "CGWindowListCreateImage")!, to: Cap.self)
+    let r = s.convert(s.bounds, to: nil)
+    var n = 0
+    func grab() {
+      if let img = cap(.null, 1 << 3, UInt32(windowNumber), 1 << 3 | 1 << 0)?.takeRetainedValue(), let c = img.cropping(to: CGRect(x: r.minX - 20, y: frame.height - r.maxY - 12, width: r.width + 40, height: r.height + 24)) {
+        try? NSBitmapImageRep(cgImage: c).representation(using: .png, properties: [:])?
+          .write(to: URL(fileURLWithPath: dir).appendingPathComponent(String(format: "p%03d.png", n)))
+      }
+      n += 1
+    }
+    let on = s.state == .on
+    let x0 = on ? r.maxX - 14 : r.minX + 12
+    var xs: [CGFloat] = Array(repeating: x0, count: 6)
+    let d: CGFloat = on ? -28 : 28
+    for i in 1...10 { xs.append(x0 + d * CGFloat(i) / 10) }
+    xs += Array(repeating: x0 + d, count: 5)
+    for i in 1...10 { xs.append(x0 + d - d * CGFloat(i) / 10) }
+    xs += Array(repeating: x0, count: 3)
+    for i in 1...5 { xs.append(x0 + d * CGFloat(i) / 5) }
+    xs += [-1] + Array(repeating: -2, count: 14)
+    func ev(_ t: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
+      NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: r.midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: t == .leftMouseUp ? 0 : 1)!
+    }
+    var i = 0
+    var last = x0
+    let tm = Timer(timeInterval: 0.04, repeats: true) { [weak self] t in
+      grab()
+      if i >= xs.count { t.invalidate(); return }
+      let x = xs[i]; i += 1
+      if x == -1 { self?.postEvent(ev(.leftMouseUp, last), atStart: false) } else if x >= 0 { self?.postEvent(ev(.leftMouseDragged, x), atStart: false); last = x }
+    }
+    RunLoop.main.add(tm, forMode: .common)
+    sendEvent(ev(.leftMouseDown, x0))
   }
 
   /// 不超過螢幕
@@ -82,4 +143,55 @@ class MainFlutterWindow: NSWindow {
       b.setFrameOrigin(f.origin)
     }
   }
+}
+
+
+/// 把系統真正的開關（NSSwitch）放進 Flutter 畫面裡，按住變玻璃、拖曳、果凍感都和系統一模一樣。
+/// Dart 那邊用 AppKitView(viewType: "goku/switch")；每個開關有自己的 goku/switch/<id> 通道。
+class NativeSwitchFactory: NSObject, FlutterPlatformViewFactory {
+  private let messenger: FlutterBinaryMessenger
+  init(messenger: FlutterBinaryMessenger) { self.messenger = messenger }
+
+  func create(withViewIdentifier viewId: Int64, arguments args: Any?) -> NSView {
+    NativeSwitchView(id: viewId, args: args as? [String: Any] ?? [:], messenger: messenger)
+  }
+
+  func createArgsCodec() -> (NSObjectProtocol & FlutterMessageCodec)? { FlutterStandardMessageCodec.sharedInstance() }
+}
+
+class NativeSwitchView: NSView {
+  private let sw = NSSwitch()
+  private let ch: FlutterMethodChannel
+
+  init(id: Int64, args: [String: Any], messenger: FlutterBinaryMessenger) {
+    ch = FlutterMethodChannel(name: "goku/switch/\(id)", binaryMessenger: messenger)
+    super.init(frame: .zero)
+    sw.controlSize = .small
+    sw.focusRingType = .none
+    sw.state = (args["on"] as? Bool ?? false) ? .on : .off
+    sw.isEnabled = args["enabled"] as? Bool ?? true
+    sw.target = self
+    sw.action = #selector(flip)
+    sw.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(sw)
+    NSLayoutConstraint.activate([
+      sw.centerXAnchor.constraint(equalTo: centerXAnchor),
+      sw.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
+    ch.setMethodCallHandler { [weak self] call, result in
+      let a = call.arguments as? [String: Any] ?? [:]
+      if call.method == "set", let self = self {
+        let on: NSControl.StateValue = (a["on"] as? Bool ?? false) ? .on : .off
+        if self.sw.state != on { self.sw.animator().state = on }
+        self.sw.isEnabled = a["enabled"] as? Bool ?? true
+      }
+      result(nil)
+    }
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  @objc private func flip() { ch.invokeMethod("flip", arguments: sw.state == .on) }
+
+  deinit { ch.setMethodCallHandler(nil) }
 }
