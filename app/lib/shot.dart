@@ -1,5 +1,5 @@
 // 開發用：自動切換每一頁並存成圖片，用來和原本的畫面逐頁比對。
-// GOKU_SHOT=資料夾（- 表示只切換不存圖）  GOKU_SHOT_SEQ=misc,ai,who,who:working,look,about,child:lines:idle,...
+// GOKU_SHOT=資料夾（- 表示只切換不存圖）  GOKU_SHOT_SEQ=misc,ai,who,who:working,look,about,child:lines:idle,scroll:120,...
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
@@ -17,8 +17,10 @@ Future<void> autoShots() async {
   await Future.delayed(const Duration(seconds: 2));
   for (final (i, s) in seq.indexed) {
     final a = s.split(':');
-    shell.close();
-    if (a[0] == 'child') {
+    if (a[0] != 'scroll') shell.close();
+    if (a[0] == 'scroll') {
+      shell.body.jumpTo(double.parse(a[1]));
+    } else if (a[0] == 'child') {
       shell.open(a[1], a.length > 2 ? a[2] : '');
     } else {
       shell.go(a[0]);
