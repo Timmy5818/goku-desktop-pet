@@ -1,4 +1,5 @@
 // 共用的外觀：顏色、卡片、開關、拉條、按鈕。照原本設定視窗（macOS 26 與 Windows 11 的樣子）做的。
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -170,53 +171,90 @@ class Sw extends StatefulWidget {
 }
 
 class _SwState extends State<Sw> {
-  bool down = false;
+  // down：手指按著；slide：放開後玻璃還在滑，滑到才縮回白色圓鈕（照 macOS 26 錄下來的動畫做）
+  bool down = false, slide = false;
+  Timer? _t;
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  void _up() {
+    _t?.cancel();
+    setState(() {
+      down = false;
+      slide = isMac;
+    });
+    if (isMac) _t = Timer(const Duration(milliseconds: 190), () => mounted ? setState(() => slide = false) : null);
+  }
+
   @override
   Widget build(BuildContext context) {
     final on = widget.value, off = widget.onChanged == null;
     // macOS 的尺寸和顏色是照系統 NSSwitch（small）實際畫出來的量的
     final w = isMac ? 44.0 : 38.0, h = isMac ? 20.0 : 22.0, kw = isMac ? 26.0 : 18.0;
-    final trackC = !isMac
+    final glass = isMac && !off && (down || slide);
+    var trackC = !isMac
         ? (on ? p.blue : p.swOff)
         : on
             ? (p.dark ? const Color(0xff087cfd) : const Color(0xff0076f8))
             : (p.dark ? const Color(0x21ffffff) : const Color(0x15000000));
+    // 按著的時候底色會暗一點
+    if (isMac && down && !off) trackC = Color.alphaBlend(Color(p.dark ? 0x14ffffff : 0x1c000000), trackC);
     final knobC = !isMac ? Colors.white : p.dark ? (on ? const Color(0xffe1ecfe) : const Color(0xffe2e2e2)) : Colors.white;
-    final glass = isMac && down && !off;
+    // 玻璃 40×24，中心對準圓鈕中心，上下各凸出 2
+    final cx = on ? w - 2 - kw / 2 : 2 + kw / 2;
     return Opacity(
       opacity: off ? .45 : 1,
       child: GestureDetector(
-        onTapDown: (_) => setState(() => down = true),
+        onTapDown: off
+            ? null
+            : (_) => setState(() {
+                  _t?.cancel();
+                  down = true;
+                  slide = false;
+                }),
         onTapCancel: () => setState(() => down = false),
-        onTapUp: (_) => setState(() => down = false),
+        onTapUp: off ? null : (_) => _up(),
         onTap: off ? null : () => widget.onChanged!(!on),
         child: SizedBox(
           width: w,
           height: h,
           child: Stack(clipBehavior: Clip.none, children: [
             AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
+              duration: const Duration(milliseconds: 120),
               decoration: BoxDecoration(color: trackC, borderRadius: BorderRadius.circular(99)),
             ),
             AnimatedPositioned(
-              duration: const Duration(milliseconds: 220),
-              curve: const Cubic(.3, 1.2, .5, 1),
-              left: glass ? (on ? w - 32 : -3) : (on ? w - kw - 2 : 2),
+              duration: Duration(milliseconds: glass ? 150 : 110),
+              curve: Curves.easeOutCubic,
+              left: glass ? cx - 20 : cx - kw / 2,
               top: glass ? -2 : 2,
-              width: glass ? 36 : kw,
+              width: glass ? 40 : kw,
               height: glass ? h + 4 : h - 4,
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
+                duration: Duration(milliseconds: glass ? 100 : 90),
                 decoration: BoxDecoration(
-                  color: glass ? (p.dark ? const Color(0xffc4c6cd) : const Color(0xfff4f5f7)) : knobC,
+                  // 玻璃：中間透明看得到底色，外圈一道淡淡的白邊。影子會從透明的地方透出來，所以玻璃不加影子
+                  color: glass ? Colors.white.withValues(alpha: on ? (p.dark ? .25 : .38) : (p.dark ? .06 : .1)) : knobC,
                   borderRadius: BorderRadius.circular(99),
-                  // 系統的圓鈕沒有影子，只有很淡的一圈邊
-                  border: isMac && !glass && !p.dark ? Border.all(color: const Color(0x1a000000), width: .5) : null,
+                  border: glass
+                      ? Border.all(color: Colors.white.withValues(alpha: p.dark ? .45 : .8), width: 2)
+                      : null,
                   boxShadow: [
-                    if (glass) const BoxShadow(color: Color(0x2b000000), blurRadius: 9, offset: Offset(0, 4)),
+                    // 靜止時的淡邊用影子畫，切換成玻璃時才不會變成一圈灰
+                    if (isMac && !glass && !p.dark) BoxShadow(color: Color(on ? 0x18004080 : 0x1f000000), spreadRadius: .5),
                     if (!isMac) const BoxShadow(color: Color(0x44000000), blurRadius: 2, offset: Offset(0, 1)),
                   ],
                 ),
+                foregroundDecoration: glass
+                    ? BoxDecoration(
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: Color(p.dark ? 0x40ffffff : 0x3050607a), width: .6),
+                      )
+                    : null,
               ),
             ),
           ]),
