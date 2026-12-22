@@ -725,7 +725,7 @@ class LookPage extends StatelessWidget {
     final lev = ['top', 'normal', 'bottom'].indexOf(C['level']);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Card2([
-        const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Desk()),
+        Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Desk()),
         R([
           Expanded(child: t('拖曳圖上的人物，桌面上的會同步移動', style: dimS)),
           Seg(const ['靠左', '置中', '靠右'], null, (i) {
