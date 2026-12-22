@@ -91,7 +91,7 @@ xattr -dr com.apple.quarantine "/Applications/悟空桌面寵物.app"
 | <img src="docs/settings-when.png" width="400" alt="顯示時機"> | <img src="docs/settings-lines.png" width="400" alt="編輯台詞"> |
 | 排程、開啟程式、電腦沒人用、AI 的各種動作 | Markdown、假名、字型、大小、顏色 |
 
-Windows 上是同樣的畫面：
+macOS 上的開關直接用系統的開關，按住、拖曳的手感和系統設定一樣。Windows 上是同樣的版面，開關和拉條是 Windows 的樣子：
 
 <img src="docs/windows-settings.png" width="640" alt="Windows 上的設定視窗">
 
@@ -160,7 +160,7 @@ Windows 上是同樣的畫面：
 | | 剛打開 | 每一頁都看過、匯入過檔案 |
 |---|---|---|
 | Windows 11 | 約 130 MB | 約 170 MB |
-| macOS（Intel） | 約 50 MB | 約 130 MB |
+| macOS（Intel） | 約 50 MB | 約 100～130 MB |
 
 設定視窗是獨立的程式，關掉就全部歸還。1.1.0 以前用系統的網頁元件，Windows 上要約 300 MB。
 
