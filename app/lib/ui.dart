@@ -174,8 +174,14 @@ class _SwState extends State<Sw> {
   @override
   Widget build(BuildContext context) {
     final on = widget.value, off = widget.onChanged == null;
-    final w = isMac ? 42.0 : 38.0, h = isMac ? 20.0 : 22.0, kw = isMac ? 25.0 : 18.0;
-    final trackC = on ? p.blue : p.swOff;
+    // macOS 的尺寸和顏色是照系統 NSSwitch（small）實際畫出來的量的
+    final w = isMac ? 44.0 : 38.0, h = isMac ? 20.0 : 22.0, kw = isMac ? 26.0 : 18.0;
+    final trackC = !isMac
+        ? (on ? p.blue : p.swOff)
+        : on
+            ? (p.dark ? const Color(0xff087cfd) : const Color(0xff0076f8))
+            : (p.dark ? const Color(0x21ffffff) : const Color(0x15000000));
+    final knobC = !isMac ? Colors.white : p.dark ? (on ? const Color(0xffe1ecfe) : const Color(0xffe2e2e2)) : Colors.white;
     final glass = isMac && down && !off;
     return Opacity(
       opacity: off ? .45 : 1,
@@ -195,17 +201,20 @@ class _SwState extends State<Sw> {
             AnimatedPositioned(
               duration: const Duration(milliseconds: 220),
               curve: const Cubic(.3, 1.2, .5, 1),
-              left: glass ? (on ? 14 + 2 - 4 : -4 + 2 - 2) : (on ? w - kw - 2 : 2),
+              left: glass ? (on ? w - 32 : -3) : (on ? w - kw - 2 : 2),
               top: glass ? -2 : 2,
               width: glass ? 36 : kw,
               height: glass ? h + 4 : h - 4,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
                 decoration: BoxDecoration(
-                  color: glass ? (p.dark ? const Color(0xffc4c6cd) : const Color(0xfff4f5f7)) : Colors.white,
+                  color: glass ? (p.dark ? const Color(0xffc4c6cd) : const Color(0xfff4f5f7)) : knobC,
                   borderRadius: BorderRadius.circular(99),
+                  // 系統的圓鈕沒有影子，只有很淡的一圈邊
+                  border: isMac && !glass && !p.dark ? Border.all(color: const Color(0x1a000000), width: .5) : null,
                   boxShadow: [
-                    BoxShadow(color: Color(glass ? 0x2b000000 : 0x44000000), blurRadius: glass ? 9 : 2, offset: Offset(0, glass ? 4 : 1)),
+                    if (glass) const BoxShadow(color: Color(0x2b000000), blurRadius: 9, offset: Offset(0, 4)),
+                    if (!isMac) const BoxShadow(color: Color(0x44000000), blurRadius: 2, offset: Offset(0, 1)),
                   ],
                 ),
               ),
