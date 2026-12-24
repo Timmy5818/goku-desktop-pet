@@ -4,14 +4,14 @@
 
 # 筋斗雲
 
-**住在你桌面右下角的小悟空。你的 AI 在工作時，他也跟著打電腦；做完了，他會跳起來慶祝。**
+**住在你桌面右下角的小夥伴。你的 AI 在工作時，他也跟著打電腦；做完了，他會跳起來慶祝。**
 
 [![Release](https://img.shields.io/github/v/release/Timmy5818/kintoun?label=下載)](https://github.com/Timmy5818/kintoun/releases/latest)
 ![平台](https://img.shields.io/badge/平台-Windows%20x64%20%7C%20macOS%20Intel%20%7C%20macOS%20Apple%20晶片-blue)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange)
 ![Flutter](https://img.shields.io/badge/設定視窗-Flutter-02569B)
 
-<img src="docs/working.webp" width="260" alt="工作中的悟空"> <img src="docs/happy.webp" width="260" alt="開心的悟空"> <img src="docs/sleeping.webp" width="260" alt="睡著的悟空">
+<img src="packs/goku/preview/working.webp" width="260" alt="工作中"> <img src="packs/goku/preview/happy.webp" width="260" alt="開心"> <img src="packs/goku/preview/sleeping.webp" width="260" alt="睡著">
 
 *A tiny, native desktop pet for Windows and macOS that reacts to Claude Code, Codex, GitHub Copilot and Google Antigravity. Written in Rust. Available in English, 日本語 and 繁體中文.*
 
@@ -26,19 +26,19 @@
 - ⏰ **不用 AI 也能玩**：照排程、開啟某個程式、電腦沒人用時換動作
 - 💬 **點一下會說話**，台詞、字型、顏色都能改，日文可以標假名
 - 🌏 **三種介面語言**：繁體中文、日本語、English
-- 👆 **不擋路**：只有點在悟空身上才算點到，透明的地方會直接點到後面的視窗
+- 👆 **不擋路**：只有點在人物身上才算點到，透明的地方會直接點到後面的視窗
 - 🎞️ **畫質無損**：動畫每一格都跟原始影片完全相同
 
 ## 下載與安裝
 
-目前最新版：**1.2.0**。點檔名就能下載，其他版本在 [Releases](https://github.com/Timmy5818/kintoun/releases)。
+目前最新版：**2.0.0**。點檔名就能下載，其他版本在 [Releases](https://github.com/Timmy5818/kintoun/releases)。
 
 | 你的電腦 | 檔案 |
 |---|---|
-| Windows 10／11（64 位元） | **[Kintoun-1.2.0-Windows-x64-Setup.exe](https://github.com/Timmy5818/kintoun/releases/download/v1.2.0/Kintoun-1.2.0-Windows-x64-Setup.exe)**（安裝檔） |
-| Windows，不想安裝 | **[Kintoun-1.2.0-Windows-x64-Portable.zip](https://github.com/Timmy5818/kintoun/releases/download/v1.2.0/Kintoun-1.2.0-Windows-x64-Portable.zip)**（解壓縮就能用，資料夾裡的檔案要放在一起） |
-| Mac，Apple 晶片（M1 之後） | **[Kintoun-1.2.0-macOS-AppleSilicon.dmg](https://github.com/Timmy5818/kintoun/releases/download/v1.2.0/Kintoun-1.2.0-macOS-AppleSilicon.dmg)** |
-| Mac，Intel | **[Kintoun-1.2.0-macOS-Intel.dmg](https://github.com/Timmy5818/kintoun/releases/download/v1.2.0/Kintoun-1.2.0-macOS-Intel.dmg)** |
+| Windows 10／11（64 位元） | **[Kintoun-2.0.0-Windows-x64-Setup.exe](https://github.com/Timmy5818/kintoun/releases/download/v2.0.0/Kintoun-2.0.0-Windows-x64-Setup.exe)**（安裝檔） |
+| Windows，不想安裝 | **[Kintoun-2.0.0-Windows-x64-Portable.zip](https://github.com/Timmy5818/kintoun/releases/download/v2.0.0/Kintoun-2.0.0-Windows-x64-Portable.zip)**（解壓縮就能用，資料夾裡的檔案要放在一起） |
+| Mac，Apple 晶片（M1 之後） | **[Kintoun-2.0.0-macOS-AppleSilicon.dmg](https://github.com/Timmy5818/kintoun/releases/download/v2.0.0/Kintoun-2.0.0-macOS-AppleSilicon.dmg)** |
+| Mac，Intel | **[Kintoun-2.0.0-macOS-Intel.dmg](https://github.com/Timmy5818/kintoun/releases/download/v2.0.0/Kintoun-2.0.0-macOS-Intel.dmg)** |
 
 > Mac 不確定是哪一種？左上角蘋果選單 → 關於這台 Mac，看「晶片」或「處理器」。需要 macOS 11 以上。
 
@@ -70,24 +70,23 @@ xattr -dr com.apple.quarantine "/Applications/筋斗雲.app"
 裝了 [GitHub CLI](https://cli.github.com) 之後執行：
 
 ```bash
-gh attestation verify Kintoun-1.2.0-Windows-x64-Setup.exe --repo Timmy5818/kintoun
+gh attestation verify Kintoun-2.0.0-Windows-x64-Setup.exe --repo Timmy5818/kintoun
 ```
 
 雜湊檔和安裝檔放在同一個地方，所以雜湊只擋得住「下載壞掉」；上面這個指令
-核對的是 GitHub 簽發的建置來源證明，才擋得住「被人換掉」。1.2.0 以前的版本
-沒有這個證明。
+核對的是 GitHub 簽發的建置來源證明，才擋得住「被人換掉」。2.0.0 以前的版本沒有這個證明（而且舊版叫 GokuPet，已經下架）。
 
 ## 使用方式
 
 | 動作 | 效果 |
 |---|---|
-| 左鍵點悟空 | 說一句話；睡著時會先醒來 |
+| 左鍵點人物 | 說一句話；睡著時會先醒來 |
 | 按住拖曳 | 移動位置（勾了「自動置右」時，放開會靠回右邊） |
-| 右鍵點悟空，或點系統圖示 | 打開選單 |
+| 右鍵點人物，或點系統圖示 | 打開選單 |
 
 <img src="docs/windows-menu.png" width="420" alt="Windows 上的右鍵選單">
 
-其他設定都在選單的「**設定…**」裡。悟空已經在執行時再打開一次程式，也會開啟設定。
+其他設定都在選單的「**設定…**」裡。程式已經在執行時再打開一次，也會開啟設定。
 
 ## 設定
 
@@ -106,11 +105,16 @@ macOS 上的開關直接用系統的開關，按住、拖曳的手感和系統�
 
 <img src="docs/windows-settings.png" width="640" alt="Windows 上的設定視窗">
 
+### 預設角色
+
+預設附的角色是**悟空**（`packs/goku/`）。程式本身不綁定任何角色，
+在「設定 → 人物與狀態」可以整套換掉，見[換成自己的角色](#換成自己的角色)。
+
 ### 五種動作
 
 | 工作中 | 開心 | 睡著 | 等待 | 閒置 |
 |:---:|:---:|:---:|:---:|:---:|
-| <img src="docs/working.webp" width="150"> | <img src="docs/happy.webp" width="150"> | <img src="docs/sleeping.webp" width="150"> | <img src="docs/waiting.webp" width="150"> | <img src="docs/idle.webp" width="150"> |
+| <img src="packs/goku/preview/working.webp" width="150"> | <img src="packs/goku/preview/happy.webp" width="150"> | <img src="packs/goku/preview/sleeping.webp" width="150"> | <img src="packs/goku/preview/waiting.webp" width="150"> | <img src="packs/goku/preview/idle.webp" width="150"> |
 | AI 正在跑 | 平常、剛做完 | 30 分鐘沒用 AI，或 15 分鐘沒動電腦 | AI 等你回覆 | 手動指定 |
 
 這是預設值，全部可以在「顯示時機」修改，也能新增自己的狀態。
@@ -134,7 +138,7 @@ macOS 上的開關直接用系統的開關，按住、拖曳的手感和系統�
 
 「自訂連動」有兩種方式：
 
-- **AI API 轉接**：把聊天軟體的 API 網址改成畫面上給的 `http://127.0.0.1:47821/…`，悟空就知道 AI 正在回覆。只在你的電腦裡轉送，不記錄內容和金鑰，也只接受本機連線。
+- **AI API 轉接**：把聊天軟體的 API 網址改成畫面上給的 `http://127.0.0.1:47821/…`，筋斗雲就知道 AI 正在回覆。只在你的電腦裡轉送，不記錄內容和金鑰，也只接受本機連線。
 - **執行指令**：任何程式在開始和結束時各執行一行。
 
 ## 換成自己的角色
@@ -155,7 +159,7 @@ macOS 上的開關直接用系統的開關，按住、拖曳的手感和系統�
 
 | Windows 11 | macOS |
 |:---:|:---:|
-| <img src="docs/windows-working.png" width="300" alt="Windows 上工作中的悟空"> | <img src="docs/macos-happy.png" width="300" alt="macOS 上開心的悟空"> |
+| <img src="docs/windows-working.png" width="300" alt="Windows 上工作中"> | <img src="docs/macos-happy.png" width="300" alt="macOS 上開心"> |
 
 ## 資源用量
 
@@ -194,7 +198,7 @@ cargo run --release
 <summary><b>程式架構</b></summary>
 
 ```
-src/main.rs             悟空本體：事件迴圈，把各部分接起來
+src/main.rs             本體：事件迴圈，把各部分接起來
 src/engine.rs           現在該顯示哪個狀態（純規則）
 src/sessions.rs         各個 AI 正在做什麼
 src/hooks.rs            在 AI 工具裡加上、移除通知
@@ -216,7 +220,7 @@ assets/  tools/         動畫與圖示；做素材、打包
 
 ## 常見問題
 
-**悟空不見了？** 系統圖示 → 回到右下角。還是看不到，把「顯示層級」改成「最上層」。
+**人物不見了？** 系統圖示 → 回到右下角。還是看不到，把「顯示層級」改成「最上層」。
 
 **設定存在哪裡？** Windows：`%APPDATA%\Kintoun`；macOS：`~/Library/Application Support/Kintoun`。
 
@@ -224,7 +228,7 @@ assets/  tools/         動畫與圖示；做素材、打包
 
 ## 聲明
 
-這是**非官方、非營利的粉絲作品**，與鳥山明、Bird Studio、集英社、東映動畫沒有任何關係，也沒有經過授權。《七龍珠》與孫悟空的權利屬於原權利人；角色動畫由 AI 產生。請勿用於商業用途。權利人若有疑慮，請開 [Issue](https://github.com/Timmy5818/kintoun/issues)，會盡快處理。
+這是**非官方、非營利的粉絲作品**，與鳥山明、Bird Studio、集英社、東映動畫沒有任何關係，也沒有經過授權。《七龍珠》與孫悟空的權利屬於原權利人；角色動畫由 AI 產生。素材集中在 `packs/goku/`，與程式本身分開。請勿用於商業用途。權利人若有疑慮，請開 [Issue](https://github.com/Timmy5818/kintoun/issues)，會盡快處理。
 
 本專案也與 Anthropic、OpenAI、GitHub、Google 無關，各工具的名稱與標誌屬於各公司。
 

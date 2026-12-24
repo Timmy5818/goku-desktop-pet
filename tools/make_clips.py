@@ -4,7 +4,7 @@
 import subprocess, sys
 from pathlib import Path
 from PIL import Image
-OUT = Path(__file__).resolve().parent.parent / "assets/clips"
+OUT = Path(__file__).resolve().parent.parent / "packs/goku/clips"
 FPS = {"idle": 14, "waiting": 14, "happy": 16, "sleeping": 10, "working": 16}
 S = 800
 for st, fps in FPS.items():

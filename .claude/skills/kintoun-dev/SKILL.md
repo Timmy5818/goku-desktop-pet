@@ -74,7 +74,7 @@ description: 開發、修改、測試、打包或發布「筋斗雲」時使用�
 - macOS 的沙盒（App Sandbox）要關掉，不然讀不到使用者選的檔案、也寫不了截圖。
 - macOS 的紅黃綠按鈕位置是自己移的（`placeLights`），系統改大小、切換焦點時會重排，要再放一次。
 - macOS 的桌布要「拍桌布那一層」（`wallpaper.rs`），而且要在主執行緒；管家的事件迴圈就在主執行緒跑。
-- 設定畫面的圖用 `tools/make_ui_images.py` 產生的小圖，不要直接放 `assets/clips` 的無損原檔，會很卡。
+- 設定畫面的圖用 `tools/make_ui_images.py` 產生的小圖，不要直接放 `packs/goku/clips` 的無損原檔，會很卡。
 - Flutter 官方表示之後的版本只能在 Apple 晶片的 Mac 上打包；正式發布本來就用雲端打包，不受影響。
 
 **macOS**

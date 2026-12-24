@@ -33,11 +33,11 @@ pub struct Character {
 
 pub fn builtin_clip(state: &str) -> &'static [u8] {
     match state {
-        "working" => include_bytes!("../assets/clips/working.webp"),
-        "happy" => include_bytes!("../assets/clips/happy.webp"),
-        "sleeping" => include_bytes!("../assets/clips/sleeping.webp"),
-        "waiting" => include_bytes!("../assets/clips/waiting.webp"),
-        _ => include_bytes!("../assets/clips/idle.webp"),
+        "working" => include_bytes!("../packs/goku/clips/working.webp"),
+        "happy" => include_bytes!("../packs/goku/clips/happy.webp"),
+        "sleeping" => include_bytes!("../packs/goku/clips/sleeping.webp"),
+        "waiting" => include_bytes!("../packs/goku/clips/waiting.webp"),
+        _ => include_bytes!("../packs/goku/clips/idle.webp"),
     }
 }
 
@@ -722,7 +722,7 @@ mod tests {
     impl Temp {
         fn new() -> Self {
             let g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let d = std::env::temp_dir().join(format!("goku-lib-{}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("kintoun-lib-{}", std::process::id()));
             let _ = fs::remove_dir_all(&d);
             fs::create_dir_all(&d).unwrap();
             // SAFETY: 用到這個變數的測試都先拿到同一把鎖

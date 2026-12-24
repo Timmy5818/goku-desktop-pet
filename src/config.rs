@@ -251,12 +251,26 @@ impl Default for Config {
 pub fn dir() -> PathBuf {
     std::env::var_os("KINTOUN_DIR").map_or_else(
         || {
-            dirs::config_dir()
-                .unwrap_or_else(std::env::temp_dir)
-                .join("Kintoun")
+            let base = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
+            let new = base.join("Kintoun");
+            adopt_old_dir(&base, &new);
+            new
         },
         PathBuf::from,
     )
+}
+
+/// 1.2.0 以前這個資料夾叫 GokuPet。整個改名搬過來，使用者的設定、匯入的人物、
+/// 備份都不會不見。只在第一次呼叫時檢查，之後不再碰硬碟。
+fn adopt_old_dir(base: &std::path::Path, new: &std::path::Path) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let old = base.join("GokuPet");
+        if !new.exists() && old.is_dir() {
+            // 搬不動就算了（檔案被佔用等），下次開程式再試
+            let _ = fs::rename(&old, new);
+        }
+    });
 }
 
 /// 只留英數與 - _，可以安全放進檔名與網址

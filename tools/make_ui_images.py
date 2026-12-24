@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""設定視窗用的小圖：靜態縮圖（角色卡）與小尺寸預覽動畫。桌面上的人物仍用 assets/clips 的無損原檔。需要 pillow。"""
+"""設定視窗用的小圖：靜態縮圖（角色卡）與小尺寸預覽動畫。桌面上的人物仍用 packs/goku/clips 的無損原檔。需要 pillow。"""
 from pathlib import Path
 from PIL import Image
 A = Path(__file__).resolve().parent.parent/"assets"; O = A/"ui"; O.mkdir(exist_ok=True)

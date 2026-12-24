@@ -26,5 +26,7 @@ BEGIN
   END
 END
 RC
-(cd assets && ../.tools/venv/bin/python -m ziglang rc /:no-preprocess app.rc windows.res)
+# 預設用專案自帶的 venv；別台機器可以 PY=python3 tools/make_res.sh 換掉
+PY=${PY:-$PWD/.tools/venv/bin/python}
+(cd assets && "$PY" -m ziglang rc /:no-preprocess app.rc windows.res)
 rm assets/app.rc; ls -la assets/windows.res

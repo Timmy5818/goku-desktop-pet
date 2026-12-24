@@ -20,6 +20,8 @@ mac() { # 目標 晶片 檔名
   local D=$(mktemp -d); local A="$D/筋斗雲.app"; mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"
   cp target/$1/release/kintoun "$A/Contents/MacOS/"; cp assets/icon.icns "$A/Contents/Resources/"
   sed "s/@VERSION@/$V/" packaging/Info.plist > "$A/Contents/Info.plist"
+  # Finder 的名稱跟著系統語言走：繁中與日文顯示「筋斗雲」，其他顯示 Kintoun
+  for L in packaging/*.lproj; do cp -R "$L" "$A/Contents/Resources/"; done
   ditto "$UI" "$A/Contents/Resources/KintounSettings.app"
   # 只留這台 Mac 用得到的晶片
   find "$A/Contents/Resources/KintounSettings.app" -type f | while read f; do

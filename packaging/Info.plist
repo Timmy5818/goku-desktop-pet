@@ -11,6 +11,9 @@
   <key>CFBundleVersion</key><string>@VERSION@</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundleDevelopmentRegion</key><string>zh-Hant</string>
+  <key>LSHasLocalizedDisplayName</key><true/>
+  <key>CFBundleLocalizations</key>
+  <array><string>zh-Hant</string><string>ja</string><string>en</string></array>
   <key>LSUIElement</key><true/>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>

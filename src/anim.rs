@@ -466,7 +466,7 @@ pub mod tests {
             assert!(r.errors.is_empty(), "{:?}", r.errors);
             assert_eq!((r.size, r.frames), (256, n));
         }
-        let r = check(include_bytes!("../assets/clips/idle.webp"));
+        let r = check(include_bytes!("../packs/goku/clips/idle.webp"));
         assert!(r.errors.is_empty() && r.notes.is_empty(), "{r:?}");
         assert_eq!((r.size, r.frames), (800, 48));
     }

@@ -50,9 +50,9 @@ fn small(state: &str, thumb: bool) -> &'static [u8] {
     macro_rules! pair {
         ($s:literal) => {
             if thumb {
-                &include_bytes!(concat!("../assets/ui/", $s, "-thumb.webp"))[..]
+                &include_bytes!(concat!("../packs/goku/ui/", $s, "-thumb.webp"))[..]
             } else {
-                &include_bytes!(concat!("../assets/ui/", $s, ".webp"))[..]
+                &include_bytes!(concat!("../packs/goku/ui/", $s, ".webp"))[..]
             }
         };
     }

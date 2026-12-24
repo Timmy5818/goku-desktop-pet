@@ -1,5 +1,5 @@
 ; 筋斗雲 Windows 安裝檔。只裝給目前的使用者，不需要系統管理員權限。
-; makensis -DVERSION=1.2.0 -DEXE=... -DUI=<Flutter 的 Release 資料夾> -DOUT=... packaging/windows.nsi
+; makensis -DVERSION=2.0.0 -DEXE=... -DUI=<Flutter 的 Release 資料夾> -DOUT=... packaging/windows.nsi
 Unicode true
 !include "MUI2.nsh"
 Name "筋斗雲"
@@ -29,16 +29,38 @@ LangString KEEP ${LANG_ENGLISH} "Also delete your settings and imported characte
 LangString KEEP ${LANG_TRADCHINESE} "要一起刪除設定和匯入的人物嗎？$\n選「否」的話，以後重新安裝可以繼續使用。"
 LangString KEEP ${LANG_JAPANESE} "設定と読み込んだキャラクターも削除しますか？$\n「いいえ」を選ぶと、次にインストールしたときも使えます。"
 
+!define OLDKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GokuPet"
+
 !macro StopApp
   nsExec::Exec 'taskkill /F /IM kintoun.exe'
   Pop $0
   nsExec::Exec 'taskkill /F /IM kintoun_settings.exe'
   Pop $0
+  ; 1.2.0 以前的檔名
+  nsExec::Exec 'taskkill /F /IM goku-pet.exe'
+  Pop $0
+  nsExec::Exec 'taskkill /F /IM goku_settings.exe'
+  Pop $0
   Sleep 500
+!macroend
+
+; 1.2.0 以前叫 GokuPet，裝在別的資料夾、用別的解除安裝機碼。不先移除的話，
+; 「應用程式」清單會同時出現兩個，舊的開機啟動也會指向已經不存在的程式。
+; 設定資料夾刻意不刪：程式第一次啟動會把 GokuPet 整個改名成 Kintoun。
+!macro RemoveOld
+  ReadRegStr $0 HKCU "${OLDKEY}" "UninstallString"
+  ; 用相對跳躍，巨集裡放標籤的話被插入第二次就會重複定義
+  StrCmp $0 "" +3 0
+    ExecWait '$0 /S'
+    Sleep 1500
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "GokuPet"
+  DeleteRegKey HKCU "${OLDKEY}"
+  Delete "$SMPROGRAMS\悟空桌面寵物.lnk"
 !macroend
 
 Section
   !insertmacro StopApp
+  !insertmacro RemoveOld
   SetOutPath "$INSTDIR"
   File "/oname=kintoun.exe" "${EXE}"
   ; 舊版的設定視窗元件，已經不用了
