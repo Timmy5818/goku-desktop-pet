@@ -262,15 +262,53 @@ pub fn dir() -> PathBuf {
 
 /// 1.2.0 以前這個資料夾叫 GokuPet。整個改名搬過來，使用者的設定、匯入的人物、
 /// 備份都不會不見。只在第一次呼叫時檢查，之後不再碰硬碟。
+///
+/// 判斷「還沒接手」的依據是**新資料夾裡沒有 `settings.json`**，不是「新資料夾
+/// 不存在」。啟動流程會先 `create_dir_all(dir())` 再開 `lock`，所以只要有一次
+/// 搬家失敗（舊資料夾被前一版佔住是常見狀況），新資料夾就已經被建出來了；
+/// 若用「不存在」當條件，之後每次啟動都會略過，舊設定永遠變成孤兒。
 fn adopt_old_dir(base: &std::path::Path, new: &std::path::Path) {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let old = base.join("GokuPet");
-        if !new.exists() && old.is_dir() {
-            // 搬不動就算了（檔案被佔用等），下次開程式再試
-            let _ = fs::rename(&old, new);
+        if !old.is_dir() || new.join("settings.json").exists() {
+            return;
+        }
+        // 整包改名最快，也不會留下兩份
+        if !new.exists() && fs::rename(&old, new).is_ok() {
+            return;
+        }
+        // 改不動（新資料夾已存在、或舊的被佔住）就逐檔搬。個別檔案失敗就跳過，
+        // 只要 settings.json 還沒搬成功，下次啟動就會再試一遍。
+        if fs::create_dir_all(new).is_ok() {
+            adopt_entries(&old, new);
         }
     });
+}
+
+/// 把 `from` 底下的東西複製進 `to`，已經存在的不覆蓋，個別失敗就跳過。
+/// `DirEntry::file_type` 不會追符號連結，所以不會繞圈。
+fn adopt_entries(from: &std::path::Path, to: &std::path::Path) {
+    let Ok(entries) = fs::read_dir(from) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let dst = to.join(entry.file_name());
+        if dst.exists() {
+            continue;
+        }
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => {
+                if fs::create_dir_all(&dst).is_ok() {
+                    adopt_entries(&entry.path(), &dst);
+                }
+            }
+            Ok(_) => {
+                let _ = fs::copy(entry.path(), &dst);
+            }
+            Err(_) => {}
+        }
+    }
 }
 
 /// 只留英數與 - _，可以安全放進檔名與網址
