@@ -126,10 +126,16 @@ cargo run --release -- --snapshot out.webp happy 17 280 '{悟空|ごくう}！' 
 ```bash
 cargo test && cargo clippy -- -D warnings && (cd app && ../.tools/flutter/bin/flutter analyze)
 git tag v<版本> && git push origin v<版本>           # 觸發雲端打包
-gh run download <執行編號> -D dist/<版本>             # 下載做好的檔案，實機測過再發布
-(cd dist/<版本> && shasum -a 256 Kintoun-* > SHA256SUMS.txt)
-gh release create v<版本> dist/<版本>/*
+gh run download <執行編號> -D dist/<版本>             # 下載做好的檔案（含 sums/SHA256SUMS.txt）
+# 實機測過再發布。SHA256SUMS.txt 由雲端的 sums job 產生，不要自己算
+gh release create v<版本> dist/<版本>/windows/* dist/<版本>/macos/* dist/<版本>/sums/SHA256SUMS.txt
 ```
+
+建置來源證明由 `sums` job 用 `actions/attest-build-provenance` 簽，不必手動處理；
+發布後可以自己驗一次：`gh attestation verify dist/<版本>/windows/Kintoun-<版本>-Windows-x64-Setup.exe --repo Timmy5818/kintoun`。
+
+`build.yml` 裡的 action **一律鎖 commit SHA**，不要改回 `@v4` 這種可變標籤；
+升級時用 `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha` 取新 SHA，並把版本寫在註解。
 
 在 Mac 上自己做 dmg：`tools/setup-mac.sh`（第一次；不要改用 brew 裝，Intel Mac 會從頭編譯還會換掉系統的 python3），再 `tools/package.sh`。
 Flutter 放在 `.tools/flutter`（官方壓縮檔，不用 brew），版本要和 `build.yml` 的 `FLUTTER_VERSION` 一樣。

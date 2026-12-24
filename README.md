@@ -64,7 +64,18 @@ xattr -dr com.apple.quarantine "/Applications/筋斗雲.app"
 ```
 </details>
 
-想確認檔案沒有被改過，可以比對 Release 裡的 `SHA256SUMS.txt`。
+想確認下載的檔案是完整的，可以比對 Release 裡的 `SHA256SUMS.txt`（由雲端打包時產生）。
+
+要進一步確認「這個檔案真的是這份原始碼在 GitHub 上編出來的、中途沒有被換掉」，
+裝了 [GitHub CLI](https://cli.github.com) 之後執行：
+
+```bash
+gh attestation verify Kintoun-1.2.0-Windows-x64-Setup.exe --repo Timmy5818/kintoun
+```
+
+雜湊檔和安裝檔放在同一個地方，所以雜湊只擋得住「下載壞掉」；上面這個指令
+核對的是 GitHub 簽發的建置來源證明，才擋得住「被人換掉」。1.2.0 以前的版本
+沒有這個證明。
 
 ## 使用方式
 
@@ -216,5 +227,11 @@ assets/  tools/         動畫與圖示；做素材、打包
 這是**非官方、非營利的粉絲作品**，與鳥山明、Bird Studio、集英社、東映動畫沒有任何關係，也沒有經過授權。《七龍珠》與孫悟空的權利屬於原權利人；角色動畫由 AI 產生。請勿用於商業用途。權利人若有疑慮，請開 [Issue](https://github.com/Timmy5818/kintoun/issues)，會盡快處理。
 
 本專案也與 Anthropic、OpenAI、GitHub、Google 無關，各工具的名稱與標誌屬於各公司。
+
+## 授權
+
+程式碼（`src/`、`app/`、`tools/`、`packaging/`）採用 **MIT**：[LICENSE](LICENSE)。
+
+`assets/` 裡的角色動畫與圖示**不在 MIT 範圍內，保留一切權利**，詳見 [NOTICE.md](NOTICE.md)。
 
 使用的開源軟體與授權：[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md)。接下來的計畫：[docs/PLAN.md](docs/PLAN.md)。

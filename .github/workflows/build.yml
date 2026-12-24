@@ -1,5 +1,6 @@
 # 雲端打包：Windows 安裝檔、免安裝版，以及 Mac 的兩個 dmg。
 # 推上 v* 標籤或手動執行；做好的檔案在這次執行的 Artifacts 裡，確認後再放上 Releases。
+# action 一律鎖 commit SHA：標籤（@v4 這種）隨時會被改指向，安裝檔沒有付費簽章，不能再把信任交給可變標籤。
 name: build
 on:
   workflow_dispatch:
@@ -13,9 +14,9 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable 分支 2026-12
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -40,18 +41,18 @@ jobs:
           Copy-Item -Recurse $UI "$Z\settings"
           Copy-Item docs\THIRD_PARTY.md "$Z\LICENSES.txt"
           Compress-Archive -Path "$Z\*" -DestinationPath "dist\Kintoun-$V-Windows-x64-Portable.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows
           path: dist/*
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable 分支 2026-12
         with:
           targets: x86_64-apple-darwin,aarch64-apple-darwin
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -60,7 +61,31 @@ jobs:
         run: |
           flutter config --no-analytics > /dev/null
           zsh tools/package.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: macos
           path: dist/*.dmg
+  # 雜湊與建置來源證明：由雲端產生，不再手動算。
+  # SHA256SUMS.txt 只能確認下載完整；要確認「這個檔案真的是這份原始碼編出來的」，
+  # 用 gh attestation verify（做法寫在 README）。
+  sums:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write      # 簽建置來源證明要用
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Hashes
+        run: cd dist && sha256sum Kintoun-* | tee SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: dist/Kintoun-*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sums
+          path: dist/SHA256SUMS.txt
