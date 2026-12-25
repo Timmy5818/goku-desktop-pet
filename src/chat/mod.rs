@@ -195,7 +195,7 @@ impl Chat {
     }
 
     fn opts_json(&self) -> Value {
-        json!({"model": self.prefs.model, "effort": self.prefs.effort, "mode": self.prefs.mode})
+        json!({"model": self.prefs.model, "effort": self.prefs.effort, "mode": self.prefs.mode, "commands": self.prefs.commands})
     }
 
     fn opts(&self) -> claude::Opts {
@@ -227,6 +227,12 @@ impl Chat {
                         }
                     }
                     claude::Ev::Done { .. } => self.sessions(),
+                    claude::Ev::Init { commands, .. }
+                        if !commands.is_empty() && commands != &self.prefs.commands =>
+                    {
+                        self.prefs.commands = commands.clone();
+                        self.prefs.save();
+                    }
                     claude::Ev::Exited => self.cur.run = None,
                     _ => {}
                 }

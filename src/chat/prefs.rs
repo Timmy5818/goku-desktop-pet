@@ -24,6 +24,8 @@ pub struct Prefs {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Option<String>,
+    /// 上次啟動時 Claude Code 回報的斜線指令（下次一打開就能提示）
+    pub commands: Vec<String>,
 }
 
 const MAX_ICON: u64 = 4 << 20;

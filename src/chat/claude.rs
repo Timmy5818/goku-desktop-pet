@@ -15,6 +15,11 @@ use std::{
 pub enum Ev {
     /// 這次對話的編號（新對話第一次才知道）
     Session(String),
+    /// 啟動資訊：可用的斜線指令、實際用的模型
+    Init {
+        commands: Vec<String>,
+        model: String,
+    },
     /// 回覆一個字一個字出來
     Text(String),
     Tool {
@@ -37,6 +42,9 @@ impl Ev {
     pub fn to_json(&self) -> Value {
         match self {
             Ev::Session(id) => json!({"kind": "session", "id": id}),
+            Ev::Init { commands, model } => {
+                json!({"kind": "init", "commands": commands, "model": model})
+            }
             Ev::Text(t) => json!({"kind": "text", "text": t}),
             Ev::Tool { id, name, input } => {
                 json!({"kind": "tool", "id": id, "name": name, "input": input})
@@ -73,7 +81,21 @@ pub fn parse(v: &Value) -> Vec<Ev> {
             .unwrap_or_default()
     };
     match s("type") {
-        "system" if s("subtype") == "init" => vec![Ev::Session(s("session_id").into())],
+        "system" if s("subtype") == "init" => vec![
+            Ev::Session(s("session_id").into()),
+            Ev::Init {
+                commands: v["slash_commands"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                model: s("model").into(),
+            },
+        ],
         "stream_event" => {
             let e = &v["event"];
             if e["type"] == "content_block_delta" && e["delta"]["type"] == "text_delta" {
@@ -273,8 +295,16 @@ mod tests {
     #[test]
     fn reads_claude_stream() {
         assert_eq!(
-            p(r#"{"type":"system","subtype":"init","session_id":"abc","tools":[]}"#),
-            vec![Ev::Session("abc".into())]
+            p(
+                r#"{"type":"system","subtype":"init","session_id":"abc","tools":[],"slash_commands":["compact","clear"],"model":"m"}"#
+            ),
+            vec![
+                Ev::Session("abc".into()),
+                Ev::Init {
+                    commands: vec!["compact".into(), "clear".into()],
+                    model: "m".into()
+                }
+            ]
         );
         assert_eq!(
             p(

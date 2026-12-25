@@ -1,6 +1,7 @@
 import Cocoa
 import FlutterMacOS
 import UniformTypeIdentifiers
+import AVFoundation
 
 /// 設定視窗：標題列藏起來，紅黃綠按鈕移進浮起的側欄裡（跟 macOS 26 的系統設定一樣）。
 /// 畫面要的大小、標題、拉動都由 Dart 透過 goku/win 呼叫。
@@ -214,7 +215,7 @@ class NativeSwitchView: NSView {
 // MARK: - 聊天視窗
 
 /// 聊天視窗的系統元件：左邊側欄（搜尋＋對話清單）、上方工具列。右邊對話是 Flutter。
-final class ChatWindowParts: NSObject, NSToolbarDelegate {
+final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDelegate {
   private weak var window: NSWindow?
   private let side = ChatSidebar()
   private var ch: FlutterMethodChannel!
@@ -237,6 +238,8 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
         return self?.popMenu(a, result) ?? result(-1)
       } else if call.method == "pickFiles" {
         return self?.pickFiles(result) ?? result(nil)
+      } else if call.method == "speak", let a = call.arguments as? [String: Any] {
+        self?.speak(a["text"] as? String ?? "")
       } else if call.method == "dictate" {
         NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
       }
@@ -275,6 +278,30 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
   }
 
   @objc private func noop() {}
+
+  // ── 朗讀：系統內建語音，照文字挑語言 ──
+  private let voice = AVSpeechSynthesizer()
+
+  private func speak(_ text: String) {
+    voice.delegate = self
+    voice.stopSpeaking(at: .immediate)
+    if text.isEmpty { return }
+    let u = AVSpeechUtterance(string: text)
+    let lang: String
+    if text.unicodeScalars.contains(where: { (0x3040...0x30FF).contains($0.value) }) {
+      lang = "ja-JP"
+    } else if text.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) {
+      lang = "zh-TW"
+    } else {
+      lang = "en-US"
+    }
+    u.voice = AVSpeechSynthesisVoice(language: lang)
+    voice.speak(u)
+  }
+
+  func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+    ch.invokeMethod("spoken", arguments: nil)
+  }
 
   /// 系統原生的彈出選單，放在 Flutter 指定的位置
   private var menuResult: FlutterResult?

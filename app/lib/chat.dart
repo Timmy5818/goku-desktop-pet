@@ -60,6 +60,11 @@ class ChatModel extends ChangeNotifier {
   final msgs = <Msg>[];
   /// 模型、思考強度、權限模式（null = Claude Code 預設）
   String? model, effort, mode;
+  /// 斜線指令清單、實際用的模型（AI 啟動後才知道）
+  List<String> commands = [];
+  String realModel = '';
+  /// 正在朗讀的訊息
+  Msg? speaking;
   /// 要一起送出的附件（檔案路徑）
   final files = <String>[];
   /// 下面輸入框要填的字（編輯舊訊息時用）
@@ -142,6 +147,9 @@ void startChat() {
   _native.setMethodCallHandler((c) async {
     final a = c.arguments;
     switch (c.method) {
+      case 'spoken':
+        chat.speaking = null;
+        chat.notify();
       case 'select':
         if (a != chat.id) Bridge.send({'cmd': 'open', 'id': a});
       case 'new':
@@ -213,6 +221,7 @@ void startChat() {
     chat.model = a['model'] as String?;
     chat.effort = a['effort'] as String?;
     chat.mode = a['mode'] as String?;
+    if (a['commands'] is List && (a['commands'] as List).isNotEmpty) chat.commands = (a['commands'] as List).cast<String>();
     chat.notify();
   });
   Bridge.on('ev', (e) => _onEv(e as Map));
@@ -252,6 +261,10 @@ void _onEv(Map e) {
           }
         }
       }
+    case 'init':
+      final c = (e['commands'] as List? ?? []).cast<String>();
+      if (c.isNotEmpty) chat.commands = c;
+      chat.realModel = '${e['model'] ?? ''}';
     case 'ask':
       _assistant().parts.add(Part.ask(e['id'] as int, '${e['tool']}', e['input']));
     case 'done':
@@ -277,6 +290,19 @@ void _expireAsks() {
 void answer(Part x, String choice) {
   x.answer = choice;
   Bridge.send({'cmd': 'answer', 'id': x.askId, 'choice': choice});
+  chat.notify();
+}
+
+/// 朗讀：用系統的語音（再按一次停止）
+void speak(Msg m, String text) {
+  if (chat.speaking == m) {
+    _native.invokeMethod('speak', {'text': ''});
+    chat.speaking = null;
+  } else {
+    final plain = text.replaceAll(RegExp(r'```[\s\S]*?```'), '').replaceAll(RegExp(r'[*`#>]'), '');
+    _native.invokeMethod('speak', {'text': plain});
+    chat.speaking = m;
+  }
   chat.notify();
 }
 
@@ -574,6 +600,8 @@ class _PaneState extends State<_Pane> {
               opacity: hover || last ? 1 : 0,
               child: Row(children: [
                 _act(Icons.copy_outlined, '複製', () => _copy(_text(m))),
+                _act(chat.speaking == m ? Icons.stop_circle_outlined : Icons.volume_up_outlined, chat.speaking == m ? '停止朗讀' : '朗讀',
+                    () => speak(m, _text(m))),
                 if (last) _act(Icons.refresh, '重新產生', regenerate),
               ]),
             ),
@@ -829,6 +857,13 @@ class _PaneState extends State<_Pane> {
     ('自動判斷', 'auto'),
   ];
 
+  /// claude-opus-5-5 → Opus 5.5
+  String _pretty(String id) {
+    final m = RegExp(r'claude-([a-z]+)-(\d+)-(\d+)').firstMatch(id);
+    if (m == null) return id;
+    return '${m.group(1)![0].toUpperCase()}${m.group(1)!.substring(1)} ${m.group(2)}.${m.group(3)}';
+  }
+
   String _label(List<(String, String?)> list, String? v, String fallback) =>
       list.firstWhere((e) => e.$2 == v, orElse: () => (v ?? fallback, v)).$1;
 
@@ -851,9 +886,46 @@ class _PaneState extends State<_Pane> {
         ),
       );
 
+  /// 打 / 開頭時，列出符合的斜線指令
+  Widget _slash() {
+    final t = input.text;
+    if (!t.startsWith('/') || t.contains(' ') || t.contains('\n') || chat.commands.isEmpty) return const SizedBox();
+    final q = t.substring(1).toLowerCase();
+    final list = chat.commands.where((c) => c.toLowerCase().contains(q)).take(8).toList();
+    if (list.isEmpty || (list.length == 1 && list.first == t.substring(1))) return const SizedBox();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6, right: 56),
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(
+        color: _C.field,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _C.line),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: _C.d ? .35 : .1), blurRadius: 12, offset: const Offset(0, 3))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final c in list)
+          GestureDetector(
+            onTap: () {
+              input.text = '/$c ';
+              input.selection = TextSelection.collapsed(offset: input.text.length);
+              focus.requestFocus();
+            },
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                child: Text('/$c', style: _m(12.5, _C.ink)),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
   Widget _input() => Padding(
         padding: const EdgeInsets.fromLTRB(32, 0, 32, 10),
         child: _w(Column(children: [
+          ListenableBuilder(listenable: input, builder: (context, _) => _slash()),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
               child: Container(
@@ -949,7 +1021,8 @@ class _PaneState extends State<_Pane> {
           Row(children: [
             const SizedBox(width: 8),
             Expanded(child: Text('AI 可能會出錯，重要的內容請自己再確認。', style: _s(11, c: _C.faint), overflow: TextOverflow.ellipsis)),
-            _opt(_label(_models, chat.model, '預設模型'), _models, chat.model, (v) => setOpts(model: v, clearModel: v == null)),
+            _opt(chat.model == null && chat.realModel.isNotEmpty ? _pretty(chat.realModel) : _label(_models, chat.model, '預設模型'), _models,
+                chat.model, (v) => setOpts(model: v, clearModel: v == null)),
             _opt('思考：${_label(_efforts, chat.effort, '預設')}', _efforts, chat.effort, (v) => setOpts(effort: v ?? '')),
             _opt(_label(_modes, chat.mode, '照 Claude Code 設定'), _modes, chat.mode, (v) => setOpts(mode: v ?? '')),
             const SizedBox(width: 56),
