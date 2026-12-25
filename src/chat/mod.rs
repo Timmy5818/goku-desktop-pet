@@ -8,6 +8,7 @@ mod acp;
 mod api;
 pub mod approve;
 mod claude;
+mod git;
 mod history;
 mod prefs;
 mod remote;
@@ -105,6 +106,14 @@ enum Cmd {
     RemoveSource {
         source: String,
     },
+    /// Git 面板的動作（在目前對話的資料夾執行）
+    Git {
+        action: String,
+        #[serde(default)]
+        path: String,
+        #[serde(default)]
+        arg: String,
+    },
 }
 
 /// 打開對話時先給最後幾則，往上捲再慢慢給，長對話也不會一次吃掉大量記憶體
@@ -119,6 +128,7 @@ enum Event {
     Listed(String, Result<Vec<history::Item>, String>),
     /// 遠端的整段對話讀好了
     Loaded(String, String, Vec<Value>),
+    Git(Value),
 }
 
 struct Ui {
@@ -637,6 +647,7 @@ impl Chat {
                 self.lists.insert(id, r);
                 self.sessions();
             }
+            Event::Git(v) => self.ui.call("git", &v),
             Event::Loaded(source, id, msgs) => {
                 if self.cur.source == source
                     && self.cur.id.as_deref() == Some(id.as_str())
@@ -846,6 +857,14 @@ impl Chat {
                 );
                 self.sessions();
                 self.refresh();
+                // 開發用：KINTOUN_CHAT_CWD=資料夾 在那裡開新對話（不送訊息）
+                if let Ok(d) = std::env::var("KINTOUN_CHAT_CWD") {
+                    self.cur = Cur::new("local-claude", d.clone());
+                    self.ui.call(
+                        "history",
+                        &json!({"id": null, "cwd": d, "source": "local-claude", "messages": []}),
+                    );
+                }
                 // 開發用：KINTOUN_CHAT_OPEN=編號 直接打開那個對話
                 if let Ok(id) = std::env::var("KINTOUN_CHAT_OPEN") {
                     self.open(&id);
@@ -1099,6 +1118,24 @@ impl Chat {
                     }
                     self.sessions();
                 }
+            }
+            Cmd::Git { action, path, arg } => {
+                let local = matches!(
+                    self.source(&self.cur.source).map(|s| s.backend),
+                    Some(Backend::Claude(None) | Backend::Acp(_))
+                );
+                let cwd = PathBuf::from(&self.cur.cwd);
+                if !local || !cwd.is_dir() {
+                    self.ui.call(
+                        "git",
+                        &json!({"action": action, "error": "Git 面板目前只支援本機的資料夾"}),
+                    );
+                    return;
+                }
+                let tx = self.tx.clone();
+                thread::spawn(move || {
+                    let _ = tx.send(Event::Git(git::act(&cwd, &action, &path, &arg)));
+                });
             }
             Cmd::Stop => {
                 self.stop();

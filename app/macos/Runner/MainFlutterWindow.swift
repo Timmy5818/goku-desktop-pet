@@ -243,6 +243,8 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
       } else if call.method == "open", let u = call.arguments as? String, let url = URL(string: u),
                 ["http", "https", "file"].contains(url.scheme ?? "") {
         NSWorkspace.shared.open(url)
+      } else if call.method == "prompt", let a = call.arguments as? [String: Any] {
+        return self?.side.askValue(a["title"] as? String ?? "", a["value"] as? String ?? "", result) ?? result(nil)
       } else if call.method == "dictate" {
         NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
       }
@@ -340,6 +342,10 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     p.message = "選要一起送出的檔案或圖片"
     p.beginSheetModal(for: w) { r in result(r == .OK ? p.urls.map { $0.path } : nil) }
   }
+
+  @objc private func gitPanel() { ch.invokeMethod("git", arguments: nil) }
+  @objc private func reveal() { ch.invokeMethod("reveal", arguments: nil) }
+  @objc private func copyAll() { ch.invokeMethod("copyAll", arguments: nil) }
 
   @objc private func regen() { ch.invokeMethod("regen", arguments: nil) }
   @objc private func act(_ g: NSToolbarItemGroup) {
@@ -469,7 +475,14 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
       it.image = img("ellipsis", "更多")
       it.label = "更多"
       it.showsIndicator = false
-      it.menu = menu(["重新命名", "匯出成 Markdown", "-", "在 Finder 中顯示專案", "Git 面板"])
+      let m = NSMenu()
+      for (t, a) in [("Git 面板", #selector(gitPanel)), ("在 Finder 中顯示資料夾", #selector(reveal)), ("-", nil), ("複製整段對話", #selector(copyAll))] as [(String, Selector?)] {
+        if t == "-" { m.addItem(.separator()); continue }
+        let x = NSMenuItem(title: t, action: a, keyEquivalent: "")
+        x.target = self
+        m.addItem(x)
+      }
+      it.menu = m
       return it
     case ID.title:
       let it = NSToolbarItem(itemIdentifier: id)
@@ -758,6 +771,22 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     a.addButton(withTitle: "取消")
     a.beginSheetModal(for: w) { [weak self] r in
       if r == .alertFirstButtonReturn { self?.send?("removeSource", n.key) }
+    }
+  }
+
+  /// 問一個值（Dart 要的）；取消回傳 nil
+  func askValue(_ title: String, _ value: String, _ result: @escaping FlutterResult) {
+    guard let w = view.window else { return result(nil) }
+    let a = NSAlert()
+    a.messageText = title
+    a.addButton(withTitle: "好")
+    a.addButton(withTitle: "取消")
+    let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+    f.stringValue = value
+    a.accessoryView = f
+    a.window.initialFirstResponder = f
+    a.beginSheetModal(for: w) { r in
+      result(r == .alertFirstButtonReturn ? f.stringValue.trimmingCharacters(in: .whitespaces) : nil)
     }
   }
 

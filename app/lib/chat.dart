@@ -68,6 +68,11 @@ class ChatModel extends ChangeNotifier {
   String realModel = '';
   /// 正在朗讀的訊息
   Msg? speaking;
+  /// Git 面板
+  bool gitOpen = false;
+  Map git = {};
+  String? gitDiff, gitPath;
+  bool gitBusy = false;
   /// 要一起送出的附件（檔案路徑）
   final files = <String>[];
   /// 下面輸入框要填的字（編輯舊訊息時用）
@@ -156,6 +161,12 @@ void startChat() {
       case 'spoken':
         chat.speaking = null;
         chat.notify();
+      case 'git':
+        chat.gitOpen = !chat.gitOpen;
+        if (chat.gitOpen) gitDo('status');
+        chat.notify();
+      case 'reveal':
+        if (chat.cwd.isNotEmpty) _native.invokeMethod('open', Uri.file(chat.cwd).toString());
       case 'select':
         if (a != chat.id) Bridge.send({'cmd': 'open', 'id': a});
       case 'new':
@@ -227,6 +238,11 @@ void startChat() {
     chat.notify();
     _pushSidebar();
     _pushTitle();
+    // 開發用：KINTOUN_CHAT_GIT=1 打開 Git 面板
+    if (Platform.environment['KINTOUN_CHAT_GIT'] != null && !chat.gitOpen) {
+      chat.gitOpen = true;
+      gitDo('status');
+    }
   });
   Bridge.on('older', (a) {
     if (a['id'] != chat.id) return;
@@ -236,6 +252,25 @@ void startChat() {
     chat.notify();
   });
   Bridge.on('toast', (a) => chat.toast.value = '$a');
+  Bridge.on('git', (a) {
+    chat.gitBusy = false;
+    final m = a as Map;
+    if (m['error'] != null) {
+      chat.toast.value = '${m['error']}';
+      if (m['action'] == 'status') chat.git = {'error': m['error']};
+    } else if (m['diff'] != null) {
+      chat.gitDiff = '${m['diff']}';
+      chat.gitPath = '${m['path']}';
+    } else if (m['branches'] != null) {
+      _pickBranch((m['branches'] as List).cast<String>());
+    } else {
+      chat.git = m;
+      if (m['action'] == 'commit') chat.toast.value = '已提交';
+      if (m['action'] == 'push') chat.toast.value = '已推送';
+      if (m['action'] == 'pull') chat.toast.value = '已拉取';
+    }
+    chat.notify();
+  });
   Bridge.on('opts', (a) {
     chat.model = a['model'] as String?;
     chat.effort = a['effort'] as String?;
@@ -246,6 +281,26 @@ void startChat() {
   Bridge.on('ev', (e) => _onEv(e as Map));
   Bridge.start();
   Bridge.send({'cmd': 'ready'});
+}
+
+void gitDo(String action, {String path = '', String arg = ''}) {
+  chat.gitBusy = true;
+  chat.notify();
+  Bridge.send({'cmd': 'git', 'action': action, 'path': path, 'arg': arg});
+}
+
+Offset _branchAt = Offset.zero;
+Future<void> _pickBranch(List<String> list) async {
+  final items = [...list, '＋ 新分支…'];
+  final cur = list.indexOf('${chat.git['branch']}');
+  final i = await popMenu(items, _branchAt, checked: cur);
+  if (i < 0) return;
+  if (i == list.length) {
+    final name = await _native.invokeMethod('prompt', {'title': '新分支名稱', 'value': ''});
+    if (name is String && name.isNotEmpty) gitDo('newBranch', arg: name);
+  } else if (i != cur) {
+    gitDo('checkout', arg: list[i]);
+  }
 }
 
 void loadOlder() {
@@ -468,7 +523,12 @@ class _PaneState extends State<_Pane> {
         child: _body(),
       );
 
-  Widget _body() => ColoredBox(
+  Widget _body() => Row(children: [
+        Expanded(child: _main()),
+        if (chat.gitOpen) SizedBox(width: 340, child: _GitPanel(copy: _copy, act: _act)),
+      ]);
+
+  Widget _main() => ColoredBox(
         color: _C.bg,
         child: Column(children: [
           Expanded(
@@ -1108,4 +1168,177 @@ class _HoverState extends State<_Hover> {
         onExit: (_) => setState(() => h = false),
         child: widget.builder(h),
       );
+}
+
+/// 右邊的 Git 面板
+class _GitPanel extends StatefulWidget {
+  final void Function(String, [String]) copy;
+  final Widget Function(IconData, String, VoidCallback) act;
+  const _GitPanel({required this.copy, required this.act});
+  @override
+  State<_GitPanel> createState() => _GitPanelState();
+}
+
+class _GitPanelState extends State<_GitPanel> {
+  final msg = TextEditingController();
+
+  @override
+  void dispose() {
+    msg.dispose();
+    super.dispose();
+  }
+
+  Color _statusColor(String s) => switch (s) {
+        'M' => _C.d ? const Color(0xffffd60a) : const Color(0xffb58900),
+        'A' || '?' => _C.green,
+        'D' => _C.red,
+        _ => _C.dim,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final g = chat.git;
+    final files = (g['files'] as List? ?? []).cast<Map>();
+    final staged = files.where((f) => f['x'] != ' ' && f['x'] != '?').length;
+    return Container(
+      decoration: BoxDecoration(color: _C.d ? const Color(0xff232325) : const Color(0xfffafafa), border: Border(left: BorderSide(color: _C.line))),
+      padding: const EdgeInsets.fromLTRB(14, 58, 14, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.account_tree_outlined, size: 16, color: _C.dim),
+          const SizedBox(width: 6),
+          Expanded(
+            child: GestureDetector(
+              onTapDown: (d) {
+                _branchAt = d.globalPosition;
+                gitDo('branches');
+              },
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: Row(children: [
+                  Flexible(child: Text('${g['branch'] ?? ''}', style: _s(13, w: FontWeight.w600), overflow: TextOverflow.ellipsis)),
+                  Icon(Icons.expand_more, size: 14, color: _C.faint),
+                  if ((g['ahead'] ?? 0) > 0) Text(' ↑${g['ahead']}', style: _s(12, c: _C.dim)),
+                  if ((g['behind'] ?? 0) > 0) Text(' ↓${g['behind']}', style: _s(12, c: _C.dim)),
+                ]),
+              ),
+            ),
+          ),
+          if (chat.gitBusy) SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.4, color: _C.dim)),
+          widget.act(Icons.download_outlined, '拉取', () => gitDo('pull')),
+          widget.act(Icons.upload_outlined, '推送', () => gitDo('push')),
+          widget.act(Icons.refresh, '重新整理', () => gitDo('status')),
+          widget.act(Icons.close, '關閉', () {
+            chat.gitOpen = false;
+            chat.notify();
+          }),
+        ]),
+        if (g['error'] != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text('${g['error']}', style: _s(12.5, c: _C.dim))),
+        const SizedBox(height: 10),
+        Row(children: [
+          Text(files.isEmpty ? '沒有變更' : '變更 ${files.length} 個檔案', style: _s(12, c: _C.dim)),
+          const Spacer(),
+          if (files.isNotEmpty) GestureDetector(onTap: () => gitDo('stageAll'), child: Text('全部勾選', style: _s(12, c: _C.blue))),
+        ]),
+        const SizedBox(height: 4),
+        Expanded(
+          flex: 2,
+          child: ListView(children: [
+            for (final f in files)
+              _row(f),
+          ]),
+        ),
+        if (chat.gitDiff != null) ...[
+          Row(children: [
+            Expanded(child: Text(chat.gitPath ?? '', style: _s(11.5, c: _C.dim), overflow: TextOverflow.ellipsis)),
+            widget.act(Icons.close, '關閉', () {
+              chat.gitDiff = null;
+              chat.notify();
+            }),
+          ]),
+          Expanded(
+            flex: 3,
+            child: Container(
+              decoration: BoxDecoration(color: _C.code, borderRadius: BorderRadius.circular(8), border: Border.all(color: _C.line)),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(8),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SelectableText.rich(TextSpan(children: [
+                    for (final l in chat.gitDiff!.split('\n').take(3000))
+                      TextSpan(
+                        text: '$l\n',
+                        style: _m(11.5, l.startsWith('+') && !l.startsWith('+++') ? _C.green : l.startsWith('-') && !l.startsWith('---') ? _C.red : l.startsWith('@@') ? _C.blue : _C.ink),
+                      ),
+                  ])),
+                ),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(color: _C.field, borderRadius: BorderRadius.circular(10), border: Border.all(color: _C.line)),
+          child: TextField(
+            controller: msg,
+            minLines: 2,
+            maxLines: 5,
+            style: _s(13, h: 1.4),
+            decoration: InputDecoration(isCollapsed: true, border: InputBorder.none, hintText: '提交說明', hintStyle: _s(13, c: _C.faint, h: 1.4)),
+          ),
+        ),
+        const SizedBox(height: 8),
+        GestureDetector(
+          onTap: () {
+            if (staged == 0) {
+              chat.toast.value = '先勾選要提交的檔案';
+              return;
+            }
+            if (msg.text.trim().isEmpty) {
+              chat.toast.value = '請寫提交說明';
+              return;
+            }
+            gitDo('commit', arg: msg.text.trim());
+            msg.clear();
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            decoration: BoxDecoration(color: staged > 0 ? _C.blue : _C.bubble, borderRadius: BorderRadius.circular(8)),
+            child: Text(staged > 0 ? '提交 $staged 個檔案' : '提交', textAlign: TextAlign.center, style: _s(13, c: staged > 0 ? Colors.white : _C.dim, w: FontWeight.w500, h: 1.3)),
+          ),
+        ),
+        if ((g['log'] as List? ?? []).isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text('最近的提交', style: _s(11.5, c: _C.dim)),
+          for (final l in (g['log'] as List).take(5)) Text('$l', style: _m(11, _C.dim), maxLines: 1, overflow: TextOverflow.ellipsis),
+        ],
+      ]),
+    );
+  }
+
+  Widget _row(Map f) {
+    final x = '${f['x']}', y = '${f['y']}', p = '${f['path']}';
+    final staged = x != ' ' && x != '?';
+    final st = x == '?' ? 'U' : (staged ? x : y);
+    return GestureDetector(
+      onTap: () => gitDo('diff', path: p),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          color: chat.gitPath == p && chat.gitDiff != null ? _C.bubble : null,
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            GestureDetector(
+              onTap: () => gitDo(staged ? 'unstage' : 'stage', path: p),
+              child: Icon(staged ? Icons.check_box : Icons.check_box_outline_blank, size: 16, color: staged ? _C.blue : _C.dim),
+            ),
+            const SizedBox(width: 6),
+            Expanded(child: Text(p, style: _s(12.5, h: 1.3), overflow: TextOverflow.ellipsis)),
+            Text(st, style: _m(11.5, _statusColor(st == 'U' ? '?' : st))),
+          ]),
+        ),
+      ),
+    );
+  }
 }
