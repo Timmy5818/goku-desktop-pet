@@ -84,6 +84,13 @@ const icons = {
   'copy': '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/>',
   'updown': '<path d="M8 9.500l4-4 4 4M8 14.500l4 4 4-4"/>',
   'trash': '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+  // 聊天設定用
+  'chat': '<path d="M5 5h14a2 2 0 012 2v8a2 2 0 01-2 2H10l-5 4v-4a2 2 0 01-2-2V7a2 2 0 012-2z"/>',
+  'pet': '<circle cx="12" cy="13" r="6"/><path d="M8 8L6 3M16 8l2-5M10 13v.01M14 13v.01M10.500 16c1 .700 2 .700 3 0"/>',
+  'source': '<rect x="4" y="4" width="16" height="6" rx="1.500"/><rect x="4" y="14" width="16" height="6" rx="1.500"/><path d="M8 7v.01M8 17v.01"/>',
+  'model': '<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path d="M12 12l8-4.500M12 12v9M12 12L4 7.500"/>',
+  'keys': '<rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 11h.01M11 11h.01M15 11h.01M8 14.500h8"/>',
+  'back': '<path d="M15 5l-7 7 7 7"/>',
 };
 
 String _hex(Color c) => '#${(c.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}';

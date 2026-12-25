@@ -9,6 +9,7 @@ import 'chat.dart';
 import 'i18n.dart';
 import 'model.dart';
 import 'shell.dart';
+import 'settings_chat.dart';
 import 'shot.dart';
 import 'ui.dart';
 import 'win.dart';
@@ -35,6 +36,7 @@ Future<void> main() async {
     model.status(a['status']);
     model.ready = true;
     shell.begin(a['start'] ?? '');
+    shell.goArea('${a['area'] ?? ''}');
     Win.setup();
     autoShots();
   });
@@ -49,6 +51,8 @@ Future<void> main() async {
   Bridge.on('onBusy', (b) => shell.onBusy(b == true));
   Bridge.on('onUpdate', (r) => shell.onUpdate(r));
   Bridge.on('focus', (_) => Win.focus());
+  Bridge.on('area', (a) => shell.goArea('$a'));
+  Bridge.on('chatPrefs', (a) => chatPrefs.take(a));
   Bridge.start();
   Bridge.send({'cmd': 'ready'});
   runApp(const Root());

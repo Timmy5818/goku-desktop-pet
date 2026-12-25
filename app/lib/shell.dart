@@ -8,6 +8,7 @@ import 'children.dart';
 import 'i18n.dart';
 import 'model.dart';
 import 'pages.dart';
+import 'settings_chat.dart';
 import 'ui.dart';
 import 'win.dart';
 
@@ -21,6 +22,8 @@ const childSpec = {
 
 class ShellState {
   String tab = 'misc', cur = 'all', sure = '', ask = '', upd = '';
+  /// 目前在哪一區：''＝首頁（選聊天或桌面寵物）、'chat'、'pet'。只裝一種時直接進那一區
+  String area = '';
   int mon = 0;
   double px = 1, py = 1;
   bool hold = false;
@@ -40,6 +43,18 @@ class ShellState {
     py = (model.st['y'] as num?)?.toDouble() ?? 1;
     final i = start.indexOf(':');
     if (i > 0 && childSpec.containsKey(start.substring(0, i))) open(start.substring(0, i), start.substring(i + 1));
+  }
+
+  /// 進入某一區（從首頁的卡片、聊天視窗的「設定…」、悟空選單）
+  void goArea(String a) {
+    if (!hasChat) a = 'pet';
+    if (!hasPet) a = 'chat';
+    if (a == 'pet' && !hasPet || a == 'chat' && !hasChat) a = '';
+    area = a;
+    tab = a == 'chat' ? 'c_general' : a == 'pet' ? 'misc' : 'home';
+    sure = ask = '';
+    if (body.hasClients) body.jumpTo(0);
+    model.changed();
   }
 
   void go(String k) {
@@ -149,7 +164,22 @@ double get barHeight => shell.tab == 'who' || (shell.tab == 'look' && (model.ini
 /// 左邊浮起來的側欄
 class Side extends StatelessWidget {
   const Side({super.key});
-  static const nav = [('misc', '一般'), ('ai', 'AI 連動'), ('who', '人物與狀態'), ('look', '外觀與位置'), ('about', '關於')];
+  static const petNav = [('misc', '一般'), ('ai', 'AI 連動'), ('who', '人物與狀態'), ('look', '外觀與位置'), ('about', '關於')];
+  static const chatNav = [
+    ('c_general', '一般', 'misc'),
+    ('c_sources', 'AI 來源', 'source'),
+    ('c_model', '模型與權限', 'model'),
+    ('c_look', '外觀與玻璃', 'look'),
+    ('c_keys', '快捷鍵與語音', 'keys'),
+    ('about', '關於', 'about'),
+  ];
+
+  /// 目前這一區的分頁：代號、名稱、圖示
+  static List<(String, String, String)> get nav => switch (shell.area) {
+        'chat' => chatNav,
+        'pet' => [for (final (k, n) in petNav) (k, n, k)],
+        _ => [('home', '所有設定', 'all')],
+      };
   @override
   Widget build(BuildContext context) => GestureDetector(
         onPanStart: (_) => Win.drag(),
@@ -160,7 +190,22 @@ class Side extends StatelessWidget {
           tint: p.side.withValues(alpha: .85),
           padding: EdgeInsets.fromLTRB(10, isMac ? 52 : 14, 10, 12),
           child: Column(children: [
-            for (final (k, n) in nav) NavItem(k, n),
+            // 兩種都有裝時，可以回首頁換另一區
+            if (shell.area.isNotEmpty && hasChat && hasPet)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: HoverBox(
+                  onTap: () => shell.goArea(''),
+                  child: Row(children: [
+                    ico('back', 15, p.blue),
+                    const SizedBox(width: 4),
+                    t('所有設定', style: body.copyWith(color: p.blue)),
+                    const Spacer(),
+                    t(shell.area == 'chat' ? '聊天' : '桌面寵物', style: dimS),
+                  ]),
+                ),
+              ),
+            for (final (k, n, i) in nav) NavItem(k, n, icon: i),
             const Spacer(),
             Container(height: 1, color: p.dark ? const Color(0x1fffffff) : const Color(0x14000000)),
             const SizedBox(height: 11),
@@ -182,7 +227,8 @@ class Side extends StatelessWidget {
 
 class NavItem extends StatelessWidget {
   final String k, n;
-  const NavItem(this.k, this.n, {super.key});
+  final String? icon;
+  const NavItem(this.k, this.n, {super.key, this.icon});
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
@@ -196,7 +242,7 @@ class NavItem extends StatelessWidget {
                   tint: p.dark ? const Color(0x33ffffff) : const Color(0xe6ffffff),
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(children: [
-                    ico(k, 20, p.blue),
+                    ico(icon ?? k, 20, p.blue),
                     const SizedBox(width: 13),
                     t(n, style: body.copyWith(fontSize: 14)),
                   ]),
@@ -205,7 +251,7 @@ class NavItem extends StatelessWidget {
                   height: 36,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(children: [
-                    ico(k, 20, p.blue),
+                    ico(icon ?? k, 20, p.blue),
                     const SizedBox(width: 13),
                     t(n, style: body.copyWith(fontSize: 14)),
                   ]),
@@ -354,7 +400,7 @@ class Bar extends StatelessWidget {
               if (rest.isNotEmpty) more<int>(rest, sn, pickScreen),
             ]);
           }
-          final title = Side.nav.firstWhere((n) => n.$1 == s.tab).$2;
+          final title = Side.nav.firstWhere((n) => n.$1 == s.tab, orElse: () => ('', '設定', '')).$2;
           return Center(child: t(title, style: body.copyWith(fontSize: 15, fontWeight: FontWeight.w600)));
         }),
       ),

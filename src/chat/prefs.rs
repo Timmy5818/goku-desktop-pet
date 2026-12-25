@@ -50,6 +50,20 @@ pub struct Prefs {
 
 const MAX_ICON: u64 = 4 << 20;
 
+/// 新增來源要填的東西（聊天視窗和設定視窗共用）
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct NewSource {
+    pub kind: String,
+    pub name: String,
+    pub host: String,
+    pub jump: String,
+    pub url: String,
+    pub model: String,
+    pub key: String,
+    pub command: String,
+}
+
 impl Prefs {
     /// 記下這次用的專案位置，放到最前面
     pub fn used(&mut self, source: &str, cwd: &str) {
@@ -62,8 +76,59 @@ impl Prefs {
         v.truncate(5);
     }
 
-    fn file() -> std::path::PathBuf {
+    pub fn file() -> std::path::PathBuf {
         crate::config::dir().join("chat.json")
+    }
+
+    /// 新增一個來源；檢查不過就回傳原因
+    pub fn add_source(&mut self, s: NewSource) -> Result<(), String> {
+        let name: String = s.name.trim().chars().take(40).collect();
+        let err = match s.kind.as_str() {
+            "ssh" if s.host.trim().is_empty() || s.host.starts_with('-') || s.jump.starts_with('-') => Some("主機不對"),
+            "api" if !super::api::url_ok(&s.url) => Some("網址要 https://（本機可以用 http://localhost）"),
+            "api" if s.model.trim().is_empty() => Some("要填模型名稱"),
+            "acp" if s.command.trim().is_empty() => Some("要填指令"),
+            "ssh" | "api" | "acp" => None,
+            _ => Some("不支援的種類"),
+        };
+        if let Some(e) = err {
+            return Err(e.into());
+        }
+        let id = format!("{}-{:x}", s.kind, super::store::now());
+        if s.kind == "api" && !s.key.is_empty() {
+            super::api::set_key(&id, s.key.trim()).map_err(|e| format!("金鑰存不進鑰匙圈：{e}"))?;
+        }
+        let default_name = match s.kind.as_str() {
+            "ssh" => format!("{} · Claude Code", s.host.trim()),
+            "api" => s.model.trim().to_owned(),
+            _ => s.command.trim().to_owned(),
+        };
+        self.added.push(Added {
+            id,
+            kind: s.kind,
+            name: if name.is_empty() { default_name } else { name },
+            host: s.host.trim().into(),
+            jump: s.jump.trim().into(),
+            url: s.url.trim().into(),
+            model: s.model.trim().into(),
+            command: s.command.trim().into(),
+        });
+        self.save();
+        Ok(())
+    }
+
+    /// 移除自己加的來源（連同金鑰）；不是自己加的回傳 false
+    pub fn remove_source(&mut self, id: &str) -> bool {
+        let Some(a) = self.added.iter().find(|a| a.id == id) else {
+            return false;
+        };
+        if a.kind == "api" {
+            let _ = super::api::set_key(&a.id, "");
+        }
+        self.added.retain(|a| a.id != id);
+        self.sources.remove(id);
+        self.save();
+        true
     }
 
     pub fn load() -> Self {

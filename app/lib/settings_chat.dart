@@ -1,0 +1,382 @@
+// 設定視窗：首頁（選「聊天」或「桌面寵物」）和「聊天」那一區的各頁。
+// 外觀、送出鍵、快捷鍵這些存在主設定檔（跟桌面寵物共用，存檔時由桌面寵物那隻檢查）；
+// AI 來源和預設模型存在 chat.json，由設定視窗的管家直接讀寫，聊天視窗會自己發現並更新。
+import 'dart:io';
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+import 'bridge.dart';
+import 'glass.dart';
+import 'i18n.dart';
+import 'model.dart';
+import 'shell.dart';
+import 'ui.dart';
+
+// ignore_for_file: non_constant_identifier_names
+Map<String, dynamic> get C => model.c;
+Map<String, dynamic> get ST => model.st;
+
+/// 有沒有裝聊天、桌面寵物（安裝時可以只選一個）
+bool get hasChat => (model.init['comps'] as Map?)?['chat'] != false;
+bool get hasPet => (model.init['comps'] as Map?)?['pet'] != false;
+
+/// 聊天設定（chat.json）的內容，管家回覆時更新
+class ChatPrefs extends ChangeNotifier {
+  List<Map> sources = [];
+  String? model, effort, mode, error;
+  bool loaded = false;
+
+  void refresh() => notifyListeners();
+
+  void take(dynamic a) {
+    sources = List<Map>.from(a['sources'] as List? ?? []);
+    model = a['model'] as String?;
+    effort = a['effort'] as String?;
+    mode = a['mode'] as String?;
+    error = a['error'] as String?;
+    loaded = true;
+    notifyListeners();
+  }
+}
+
+final chatPrefs = ChatPrefs();
+
+void _set(String k, dynamic v) {
+  C[k] = v;
+  model.save();
+}
+
+// ───────────────────────── 首頁 ─────────────────────────
+
+class HomePage extends StatelessWidget {
+  const HomePage({super.key});
+
+  Widget _card(String icon, String title, String desc, String area) => Expanded(
+        child: GlassTap(
+          dark: p.dark,
+          radius: 22,
+          height: 190,
+          outline: p.edge,
+          shadow: true,
+          onTap: (_) => shell.goArea(area),
+          padding: const EdgeInsets.all(22),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ico(icon, 40, p.blue, width: 1.5),
+            const Spacer(),
+            t(title, style: body.copyWith(fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            t(desc, style: dimS),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const SizedBox(height: 18),
+        Center(child: t('要設定哪一個？', style: body.copyWith(fontSize: 22, fontWeight: FontWeight.w700))),
+        const SizedBox(height: 26),
+        Row(children: [
+          if (hasChat) _card('chat', '聊天', 'AI 來源、預設模型與權限、外觀與玻璃、快捷鍵與語音', 'chat'),
+          if (hasChat && hasPet) const SizedBox(width: 16),
+          if (hasPet) _card('pet', '桌面寵物', '人物與狀態、外觀與位置、AI 連動、台詞', 'pet'),
+        ]),
+      ]);
+}
+
+// ───────────────────────── 聊天：一般 ─────────────────────────
+
+class ChatGeneralPage extends StatelessWidget {
+  const ChatGeneralPage({super.key});
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Card2([
+          R([gt('開機自動啟動'), Sw(ST['autostart'] == true, (v) => Bridge.send({'cmd': 'autostart', 'on': v}))]),
+          R([
+            gt('開機時打開聊天視窗', '關掉時開機只在背景待命，要用時按快捷鍵或點圖示。自己點開程式時一定會打開。'),
+            Sw(C['chat_at_login'] == true, (v) => _set('chat_at_login', v)),
+          ]),
+        ]),
+        h2('介面語言'),
+        Card2([
+          for (final (k, n) in [('sys', '跟隨系統'), ('zh', '繁體中文'), ('ja', '日本語'), ('en', 'English')])
+            Tap(
+              onTap: () => _set('lang', k),
+              child: R([
+                Expanded(child: Text(k == 'sys' ? tr(n) : n, style: body)),
+                Opacity(opacity: C['lang'] == k ? 1 : 0, child: ico('check', 17, p.blue)),
+              ]),
+            ),
+        ]),
+      ]);
+}
+
+// ───────────────────────── 聊天：AI 來源 ─────────────────────────
+
+/// 正在新增哪一種（ssh／api／acp），空的＝沒有在新增
+String _adding = '';
+final _form = <String, String>{};
+String? _renaming;
+
+class ChatSourcesPage extends StatelessWidget {
+  const ChatSourcesPage({super.key});
+
+  Widget _logo(Map s) {
+    final img = s['image'];
+    if (img is String && File(img).existsSync()) {
+      return ClipRRect(borderRadius: BorderRadius.circular(6), child: Image.file(File(img), width: 28, height: 28, fit: BoxFit.cover));
+    }
+    final sym = '${s['symbol']}';
+    if (sym.startsWith('logo:')) {
+      final n = sym.substring(5);
+      return Image.asset('assets/ai/$n.png', width: 28, height: 28, color: n == 'copilot' ? p.ink : null);
+    }
+    return Icon(sym == 'globe' ? Icons.public : Icons.memory, size: 26, color: p.dim);
+  }
+
+  String _kind(Map s) => switch ('${s['kind']}') {
+        'ssh' => 'SSH 遠端 · Claude Code',
+        'api' => 'AI 網址',
+        'acp' => 'ACP 指令',
+        _ => '這台電腦找到的',
+      };
+
+  Widget _row(Map s) {
+    final id = '${s['id']}';
+    final renaming = _renaming == id;
+    return R([
+      _logo(s),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (renaming)
+            Field('${s['name']}', (_) {}, autofocus: true, selectAll: true, onDone: (v) {
+              _renaming = null;
+              Bridge.send({'cmd': 'chat_rename', 'id': id, 'name': v});
+            })
+          else
+            Text('${s['name']}', style: boldS),
+          Text([_kind(s), if ('${s['detail']}'.isNotEmpty) '${s['detail']}'].join(' · '), style: dimS, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ]),
+      ),
+      Btn('改名', () {
+        _renaming = renaming ? null : id;
+        chatPrefs.refresh();
+      }),
+      Btn('換圖示…', () async {
+        final f = await openFile(acceptedTypeGroups: [const XTypeGroup(label: '圖片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'icns', 'ico'])]);
+        if (f != null) Bridge.send({'cmd': 'chat_icon', 'id': id, 'path': f.path});
+      }),
+      if (s['image'] != null) Btn('預設圖示', () => Bridge.send({'cmd': 'chat_icon', 'id': id, 'path': null})),
+      if (s['removable'] == true) Btn('移除', () => Bridge.send({'cmd': 'chat_remove', 'id': id}), kind: BtnKind.bad),
+    ]);
+  }
+
+  Widget _field(String k, String label, String hint, {bool secret = false}) => R([
+        SizedBox(width: 110, child: t(label, style: boldS)),
+        Expanded(child: Field(_form[k] ?? '', (v) => _form[k] = v, hint: hint)),
+        if (secret) t('存在系統鑰匙圈', style: dimS),
+      ]);
+
+  List<Widget> _addForm() => switch (_adding) {
+        'ssh' => [
+            dimRow('用 SSH 連到 VPS，直接用那台已經登入的 Claude Code。要先能用金鑰免密碼登入。'),
+            _field('host', '主機', '例如 user@my-vps 或 ~/.ssh/config 裡的名字'),
+            _field('jump', '跳板（可不填）', '要先經過哪一台才連得到'),
+            _field('name', '顯示名稱（可不填）', '例如 家裡 VPS'),
+          ],
+        'api' => [
+            dimRow('OpenAI 相容的網址（例如自己架的服務）。金鑰只存在這台電腦的系統鑰匙圈。'),
+            _field('url', '網址', 'https://…/v1'),
+            _field('model', '模型名稱', '例如 llama3'),
+            _field('key', '金鑰（可不填）', '', secret: true),
+            _field('name', '顯示名稱（可不填）', ''),
+          ],
+        'acp' => [
+            dimRow('支援 ACP 的 AI 指令，例如 codex-acp。'),
+            _field('command', '指令', '例如 codex-acp'),
+            _field('name', '顯示名稱（可不填）', ''),
+          ],
+        _ => [],
+      };
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: chatPrefs,
+        builder: (context, _) {
+          if (!chatPrefs.loaded) {
+            Bridge.send({'cmd': 'chat_get'});
+            return const SizedBox();
+          }
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (chatPrefs.error != null)
+              Padding(padding: const EdgeInsets.only(bottom: 10), child: t(chatPrefs.error!, style: body.copyWith(color: p.bad))),
+            Card2([for (final s in chatPrefs.sources) _row(s)]),
+            h2('新增來源'),
+            Card2([
+              R([
+                gt('要接哪一種？', '新增後會出現在聊天視窗的左邊和「要跟哪個 AI 聊？」裡。'),
+                Seg(const ['SSH 遠端', 'AI 網址', 'ACP 指令'], _adding.isEmpty ? null : ['ssh', 'api', 'acp'].indexOf(_adding), (i) {
+                  _adding = ['ssh', 'api', 'acp'][i];
+                  _form.clear();
+                  chatPrefs.refresh();
+                }),
+              ]),
+              ..._addForm(),
+              if (_adding.isNotEmpty)
+                R(main: MainAxisAlignment.end, [
+                  Btn('取消', () {
+                    _adding = '';
+                    _form.clear();
+                    chatPrefs.refresh();
+                  }),
+                  Btn('新增', () {
+                    Bridge.send({'cmd': 'chat_add', 'source': {'kind': _adding, ..._form}});
+                    _adding = '';
+                    _form.clear();
+                  }, kind: BtnKind.main),
+                ]),
+            ]),
+          ]);
+        },
+      );
+}
+
+// ───────────────────────── 聊天：模型與權限 ─────────────────────────
+
+const _models = [(null, '跟 Claude Code 一樣'), ('opus', 'Opus'), ('sonnet', 'Sonnet'), ('haiku', 'Haiku'), ('fable', 'Fable')];
+const _efforts = [(null, '跟 Claude Code 一樣'), ('low', '低'), ('medium', '中'), ('high', '高'), ('xhigh', '很高'), ('max', '最高')];
+const _modes = [
+  (null, '照 Claude Code 的設定'),
+  ('manual', '每次都問我'),
+  ('acceptEdits', '自動接受修改檔案'),
+  ('plan', '只規劃、不動手'),
+  ('auto', '自動判斷'),
+];
+
+class ChatModelPage extends StatelessWidget {
+  const ChatModelPage({super.key});
+
+  void _save({String? model, String? effort, String? mode}) => Bridge.send({
+        'cmd': 'chat_defaults',
+        'model': model ?? chatPrefs.model,
+        'effort': effort ?? chatPrefs.effort,
+        'mode': mode ?? chatPrefs.mode,
+      });
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: chatPrefs,
+        builder: (context, _) {
+          if (!chatPrefs.loaded) {
+            Bridge.send({'cmd': 'chat_get'});
+            return const SizedBox();
+          }
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Card2([
+              R([
+                gt('預設模型', '新對話和接著聊時用的模型（Claude Code 才有）。聊天時也可以在輸入框下面臨時換。'),
+                Pick([for (final (v, n) in _models) (v ?? '', tr(n), true)], chatPrefs.model ?? '', (v) => _save(model: v)),
+              ]),
+              R([
+                gt('思考強度', '越高想得越久、越仔細。'),
+                Pick([for (final (v, n) in _efforts) (v ?? '', tr(n), true)], chatPrefs.effort ?? '', (v) => _save(effort: v)),
+              ]),
+            ]),
+            h2('權限'),
+            Card2([
+              R([
+                gt('AI 要改檔案或執行指令時', '「每次都問我」最安全：聊天視窗會跳出卡片讓你按允許或拒絕。'),
+                Pick([for (final (v, n) in _modes) (v ?? '', tr(n), true)], chatPrefs.mode ?? '', (v) => _save(mode: v)),
+              ]),
+              dimRow('不提供「完全略過權限」，避免 AI 在你不知道的時候改掉重要的東西。'),
+            ]),
+          ]);
+        },
+      );
+}
+
+// ───────────────────────── 聊天：外觀與玻璃 ─────────────────────────
+
+class ChatLookPage extends StatelessWidget {
+  const ChatLookPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final font = (C['chat_font'] as num? ?? 14).toDouble();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Card2([
+        R([
+          gt('玻璃效果', C['glass'] == 'lite'
+              ? '霧面玻璃：不折射，比較省記憶體（聊天視窗約少 60 MB）。'
+              : '完整 Liquid Glass：玻璃會折射後面的畫面，比較吃記憶體。'),
+          Seg(const ['完整 Liquid Glass', '霧面玻璃'], C['glass'] == 'lite' ? 1 : 0, (i) => _set('glass', i == 0 ? 'full' : 'lite')),
+        ]),
+        dimRow('換玻璃效果後，要把聊天視窗和設定視窗關掉再打開才會套用。'),
+      ]),
+      h2('聊天視窗'),
+      Card2([
+        R([
+          gt('深淺色'),
+          Seg(const ['跟系統', '淺色', '深色'], ['system', 'light', 'dark'].indexOf('${C['chat_theme'] ?? 'system'}').clamp(0, 2),
+              (i) => _set('chat_theme', ['system', 'light', 'dark'][i])),
+        ]),
+        R([
+          SizedBox(width: 90, child: t('文字大小', style: boldS)),
+          Expanded(
+            child: Slide(value: font, min: 12, max: 20, step: 1, onChanged: (v) {
+              C['chat_font'] = v.round();
+              model.changed();
+            }, onEnd: (v) => _set('chat_font', v.round())),
+          ),
+          SizedBox(width: 40, child: Text('${font.round()}', textAlign: TextAlign.right, style: body)),
+          Btn('還原', font == 14 ? null : () => _set('chat_font', 14)),
+        ]),
+      ]),
+    ]);
+  }
+}
+
+// ───────────────────────── 聊天：快捷鍵與語音 ─────────────────────────
+
+/// 可以選的快捷鍵（左邊存起來的寫法，右邊顯示的樣子）
+List<(String, String, bool)> get _hotkeys {
+  final mac = model.mac;
+  return [
+    ('Alt+Space', mac ? '⌥ Space' : 'Alt + Space', true),
+    ('Alt+Shift+Space', mac ? '⌥⇧ Space' : 'Alt + Shift + Space', true),
+    ('Control+Space', mac ? '⌃ Space' : 'Ctrl + Space', true),
+    ('Control+Alt+Space', mac ? '⌃⌥ Space' : 'Ctrl + Alt + Space', true),
+    ('Super+Shift+Space', mac ? '⌘⇧ Space' : 'Win + Shift + Space', true),
+    ('Alt+KeyK', mac ? '⌥ K' : 'Alt + K', true),
+  ];
+}
+
+const _speech = [('', '跟系統一樣'), ('zh-TW', '繁體中文'), ('ja-JP', '日本語'), ('en-US', 'English')];
+
+class ChatKeysPage extends StatelessWidget {
+  const ChatKeysPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final mac = model.mac;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Card2([
+        R([gt('用快捷鍵打開聊天', '在任何程式裡都能叫出聊天視窗。'), Sw(C['hotkey'] != false, (v) => _set('hotkey', v))]),
+        R([
+          gt('快捷鍵', '被別的程式用掉時會沒反應，換一個就好。'),
+          Pick(_hotkeys, '${C['hotkey_keys'] ?? 'Alt+Space'}', (v) => _set('hotkey_keys', v)),
+        ]),
+      ]),
+      h2('送出訊息'),
+      Card2([
+        R([
+          gt('送出鍵', C['send_key'] == 'mod_enter' ? 'Enter 換行，${mac ? '⌘' : 'Ctrl'} + Enter 送出。' : 'Enter 送出，Shift + Enter 換行。'),
+          Seg(['Enter', mac ? '⌘ + Enter' : 'Ctrl + Enter'], C['send_key'] == 'mod_enter' ? 1 : 0, (i) => _set('send_key', i == 0 ? 'enter' : 'mod_enter')),
+        ]),
+      ]),
+      h2('語音輸入'),
+      Card2([
+        R([
+          gt('辨識的語言', '按輸入框右邊的麥克風說話時用。'),
+          Pick([for (final (v, n) in _speech) (v, tr(n), true)], '${C['speech_lang'] ?? ''}', (v) => _set('speech_lang', v)),
+        ]),
+      ]),
+    ]);
+  }
+}

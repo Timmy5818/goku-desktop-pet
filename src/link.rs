@@ -29,6 +29,8 @@ pub enum ToSettings {
     Config(Box<Config>),
     Status(Box<Status>),
     Focus,
+    /// 跳到某一區：「chat」或「pet」
+    Area(String),
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]

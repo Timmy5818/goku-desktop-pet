@@ -245,6 +245,8 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
         self?.setTitle(a["text"] as? String ?? "", editable: a["editable"] as? Bool ?? false)
       } else if call.method == "menu", let a = call.arguments as? [String: Any] {
         return self?.popMenu(a, result) ?? result(-1)
+      } else if call.method == "appearance", let t = call.arguments as? String {
+        NSApp.appearance = t == "dark" ? NSAppearance(named: .darkAqua) : t == "light" ? NSAppearance(named: .aqua) : nil
       } else if call.method == "clearFind" {
         if let f = self?.window?.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == "find" })?.view as? NSSearchField {
           f.stringValue = ""
@@ -269,6 +271,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
         NSApp.activate(ignoringOtherApps: true)
         self?.window?.makeKeyAndOrderFront(nil)
       } else if call.method == "dictate" {
+        self?.dictation.lang = call.arguments as? String ?? ""
         self?.dictation.toggle()
       }
       result(nil)
@@ -410,6 +413,8 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
   @objc private func gitPanel() { ch.invokeMethod("git", arguments: nil) }
   @objc private func reveal() { ch.invokeMethod("reveal", arguments: nil) }
   @objc private func copyAll() { ch.invokeMethod("copyAll", arguments: nil) }
+
+  @objc private func openSettings() { ch.invokeMethod("settings", arguments: nil) }
 
   /// 刪除前先問一次
   @objc private func askDelete() {
@@ -563,7 +568,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
       it.label = "更多"
       it.showsIndicator = false
       let m = NSMenu()
-      for (t, a) in [("Git 面板", #selector(gitPanel)), ("在 Finder 中顯示資料夾", #selector(reveal)), ("-", nil), ("複製整段對話", #selector(copyAll)), ("-", nil), ("刪除這段對話…", #selector(askDelete))] as [(String, Selector?)] {
+      for (t, a) in [("Git 面板", #selector(gitPanel)), ("在 Finder 中顯示資料夾", #selector(reveal)), ("-", nil), ("複製整段對話", #selector(copyAll)), ("-", nil), ("設定…", #selector(openSettings)), ("-", nil), ("刪除這段對話…", #selector(askDelete))] as [(String, Selector?)] {
         if t == "-" { m.addItem(.separator()); continue }
         let x = NSMenuItem(title: t, action: a, keyEquivalent: "")
         x.target = self
@@ -1143,6 +1148,8 @@ final class Dictation {
   private var task: SFSpeechRecognitionTask?
   private var on = false
   weak var window: NSWindow?
+  /// 設定裡選的語言（空的＝跟系統）
+  var lang = ""
 
   init(send: @escaping ([String: Any]) -> Void) { self.send = send }
 
@@ -1197,7 +1204,7 @@ final class Dictation {
   }
 
   private func begin() {
-    let pref = Locale.preferredLanguages.first ?? "zh-TW"
+    let pref = lang.isEmpty ? (Locale.preferredLanguages.first ?? "zh-TW") : lang
     let rec = SFSpeechRecognizer(locale: Locale(identifier: pref)) ?? SFSpeechRecognizer(locale: Locale(identifier: "zh-TW"))
     guard let rec = rec, rec.isAvailable else { return alert("現在不能用語音辨識", "可能是沒有網路，或這個語言不支援。") }
     let req = SFSpeechAudioBufferRecognitionRequest()

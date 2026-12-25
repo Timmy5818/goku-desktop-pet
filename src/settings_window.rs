@@ -122,6 +122,27 @@ enum Cmd {
         to: String,
     },
     CheckUpdate,
+    /// 聊天的設定（存在 chat.json）：讀、加來源、移除、改名、換圖示、預設模型
+    ChatGet,
+    ChatAdd {
+        source: crate::chat::prefs::NewSource,
+    },
+    ChatRemove {
+        id: String,
+    },
+    ChatRename {
+        id: String,
+        name: String,
+    },
+    ChatIcon {
+        id: String,
+        path: Option<PathBuf>,
+    },
+    ChatDefaults {
+        model: Option<String>,
+        effort: Option<String>,
+        mode: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Debug)]
@@ -225,6 +246,8 @@ struct Settings {
     /// 由寵物打開（改動送給寵物存）；否則直接讀寫設定檔
     linked: bool,
     start: String,
+    /// 要打開哪一區：chat、pet，空的＝首頁
+    area: String,
     config: Config,
     status: Status,
     ui: Option<Ui>,
@@ -342,6 +365,13 @@ impl Settings {
         self.call("onResult", &json!(o));
     }
 
+    /// 把聊天設定整份送回畫面（有錯誤時順便帶上）
+    fn chat_reply(&mut self, error: Option<String>) {
+        let mut v = crate::chat::describe();
+        v["error"] = json!(error);
+        self.call("chatPrefs", &v);
+    }
+
     fn init(&self) -> Value {
         let mut init = self.data();
         init["status"] = json!(self.status);
@@ -354,6 +384,9 @@ impl Settings {
                 .to_string_lossy()
         );
         init["start"] = json!(self.start);
+        let (pet, chat) = crate::config::components();
+        init["comps"] = json!({"pet": pet, "chat": chat});
+        init["area"] = json!(self.area);
         init
     }
 
@@ -455,6 +488,39 @@ impl Settings {
                 };
                 let _ = open::that_detached(format!("{}{path}", update::REPO));
             }
+            Cmd::ChatGet => self.chat_reply(None),
+            Cmd::ChatAdd { source } => {
+                let mut p = crate::chat::prefs::Prefs::load();
+                let e = p.add_source(source).err();
+                self.chat_reply(e);
+            }
+            Cmd::ChatRemove { id } => {
+                let mut p = crate::chat::prefs::Prefs::load();
+                p.remove_source(&id);
+                self.chat_reply(None);
+            }
+            Cmd::ChatRename { id, name } => {
+                let mut p = crate::chat::prefs::Prefs::load();
+                let n: String = name.trim().chars().take(40).collect();
+                p.source(&id).name = (!n.is_empty()).then_some(n);
+                p.save();
+                self.chat_reply(None);
+            }
+            Cmd::ChatIcon { id, path } => {
+                let mut p = crate::chat::prefs::Prefs::load();
+                let e = p.set_icon(&id, path.as_deref()).err();
+                p.save();
+                self.chat_reply(e);
+            }
+            Cmd::ChatDefaults { model, effort, mode } => {
+                let mut p = crate::chat::prefs::Prefs::load();
+                let ok = |v: Option<String>, list: &[&str]| v.filter(|x| list.contains(&x.as_str()));
+                p.model = model.filter(|m| !m.is_empty() && m.len() < 80);
+                p.effort = ok(effort, &["low", "medium", "high", "xhigh", "max"]);
+                p.mode = ok(mode, &["manual", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"]);
+                p.save();
+                self.chat_reply(None);
+            }
             Cmd::CheckUpdate => {
                 let tx = self.tx.clone();
                 thread::spawn(move || {
@@ -483,6 +549,10 @@ impl Settings {
                 self.call("onStatus", &s);
             }
             Event::Pet(Some(ToSettings::Focus)) => self.call("focus", &Value::Null),
+            Event::Pet(Some(ToSettings::Area(a))) => {
+                self.area = a.clone(); // 畫面還沒好的話，init 時帶過去
+                self.call("area", &json!(a));
+            }
             Event::Ui(Some(cmd)) => return self.command(cmd),
             Event::Imported(o, c) => {
                 if let Some(c) = c {
@@ -537,6 +607,7 @@ pub fn run(linked: bool, start: &str) {
         tx,
         linked,
         start: start.to_owned(),
+        area: String::new(),
         config: if linked {
             Config::default()
         } else {

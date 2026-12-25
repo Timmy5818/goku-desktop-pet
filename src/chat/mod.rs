@@ -10,7 +10,7 @@ pub mod approve;
 mod claude;
 mod git;
 mod history;
-mod prefs;
+pub mod prefs;
 mod remote;
 mod store;
 
@@ -31,6 +31,8 @@ use std::{
 #[serde(tag = "cmd", rename_all = "camelCase")]
 enum Cmd {
     Ready,
+    /// 打開設定視窗的「聊天」那一區
+    Settings,
     /// 在這段對話裡搜尋（空字串＝取消）
     Find {
         q: String,
@@ -328,16 +330,55 @@ fn split_key(key: &str) -> (&str, &str) {
     key.split_once('/').unwrap_or(("local-claude", key))
 }
 
-impl Chat {
-    fn sources(&self) -> Vec<Source> {
-        let mut v = vec![Source {
+/// 聊天畫面要的設定（深淺色、字大小、送出鍵、語音語言、快捷鍵）
+fn ui_config() -> Value {
+    let c = crate::config::Config::load().0;
+    json!({
+        "theme": c.chat_theme,
+        "font": c.chat_font,
+        "sendKey": c.send_key,
+        "speechLang": c.speech_lang,
+        "hotkey": if c.hotkey { c.hotkey_keys } else { String::new() },
+    })
+}
+
+/// 設定視窗用：所有來源的資料（名稱、圖示、種類…）和預設模型等
+pub fn describe() -> Value {
+    let p = prefs::Prefs::load();
+    let path = claude::login_path();
+    let list: Vec<Value> = all_sources(&p, path.as_deref())
+        .into_iter()
+        .map(|s| {
+            let custom = p.sources.get(&s.id).cloned().unwrap_or_default();
+            let added = p.added.iter().find(|a| a.id == s.id);
+            json!({
+                "id": s.id,
+                "name": custom.name.clone().unwrap_or(s.name.clone()),
+                "defaultName": s.name,
+                "symbol": s.symbol,
+                "image": custom.icon,
+                "removable": s.removable,
+                "kind": added.map(|a| a.kind.clone()).unwrap_or_else(|| "builtin".into()),
+                "detail": added.map(|a| match a.kind.as_str() {
+                    "ssh" => if a.jump.is_empty() { a.host.clone() } else { format!("{}（經過 {}）", a.host, a.jump) },
+                    "api" => format!("{} · {}", a.url, a.model),
+                    _ => a.command.clone(),
+                }).unwrap_or_default(),
+            })
+        })
+        .collect();
+    json!({"sources": list, "model": p.model, "effort": p.effort, "mode": p.mode})
+}
+
+fn all_sources(prefs: &prefs::Prefs, path: Option<&str>) -> Vec<Source> {
+    let mut v = vec![Source {
             id: "local-claude".into(),
             name: "本機 · Claude Code".into(),
             symbol: "logo:claude",
             backend: Backend::Claude(None),
             removable: false,
         }];
-        let p = self.path.as_deref();
+        let p = path;
         if which("agy", p).is_some() {
             v.push(Source {
                 id: "local-agy".into(),
@@ -356,7 +397,7 @@ impl Chat {
                 removable: false,
             });
         }
-        for a in &self.prefs.added {
+        for a in &prefs.added {
             let backend = match a.kind.as_str() {
                 "ssh" => Backend::Claude(Some(remote::Ssh {
                     host: a.host.clone(),
@@ -385,6 +426,11 @@ impl Chat {
             });
         }
         v
+    }
+
+impl Chat {
+    fn sources(&self) -> Vec<Source> {
+        all_sources(&self.prefs, self.path.as_deref())
     }
 
     fn source(&self, id: &str) -> Option<Source> {
@@ -893,6 +939,7 @@ impl Chat {
     fn cmd(&mut self, c: Cmd) {
         match c {
             Cmd::Ready => {
+                self.ui.call("config", &ui_config());
                 self.ui.call("opts", &self.opts_json());
                 self.ui.call(
                     "init",
@@ -1134,63 +1181,18 @@ impl Chat {
                 key,
                 command,
             } => {
-                let name: String = name.trim().chars().take(40).collect();
-                let err = match kind.as_str() {
-                    "ssh"
-                        if host.trim().is_empty()
-                            || host.starts_with('-')
-                            || jump.starts_with('-') =>
-                    {
-                        Some("主機不對")
-                    }
-                    "api" if !api::url_ok(&url) => {
-                        Some("網址要 https://（本機可以用 http://localhost）")
-                    }
-                    "api" if model.trim().is_empty() => Some("要填模型名稱"),
-                    "acp" if command.trim().is_empty() => Some("要填指令"),
-                    "ssh" | "api" | "acp" => None,
-                    _ => Some("不支援的種類"),
-                };
-                if let Some(e) = err {
+                if let Err(e) = self.prefs.add_source(prefs::NewSource { kind, name, host, jump, url, model, key, command }) {
                     self.ui.call("toast", &json!(e));
                     return;
                 }
-                let id = format!("{kind}-{:x}", store::now());
-                if kind == "api"
-                    && !key.is_empty()
-                    && let Err(e) = api::set_key(&id, key.trim())
-                {
-                    self.ui
-                        .call("toast", &json!(format!("金鑰存不進鑰匙圈：{e}")));
-                    return;
-                }
-                let default_name = match kind.as_str() {
-                    "ssh" => format!("{} · Claude Code", host.trim()),
-                    "api" => model.trim().to_owned(),
-                    _ => command.trim().to_owned(),
-                };
-                self.prefs.added.push(prefs::Added {
-                    id,
-                    kind,
-                    name: if name.is_empty() { default_name } else { name },
-                    host: host.trim().into(),
-                    jump: jump.trim().into(),
-                    url: url.trim().into(),
-                    model: model.trim().into(),
-                    command: command.trim().into(),
-                });
-                self.prefs.save();
-                self.refresh();
                 self.sessions();
             }
+            Cmd::Settings => {
+                // 請桌面寵物那隻打開設定，直接到「聊天」那一區
+                let _ = std::fs::write(crate::config::dir().join("open-settings"), "settings:chat");
+            }
             Cmd::RemoveSource { source } => {
-                if let Some(a) = self.prefs.added.iter().find(|a| a.id == source) {
-                    if a.kind == "api" {
-                        let _ = api::set_key(&a.id, "");
-                    }
-                    self.prefs.added.retain(|a| a.id != source);
-                    self.prefs.sources.remove(&source);
-                    self.prefs.save();
+                if self.prefs.remove_source(&source) {
                     self.lists.remove(&source);
                     if self.cur.source == source {
                         self.stop();
@@ -1307,9 +1309,33 @@ pub fn run(mode: &str) {
         cur: Cur::new("local-claude", home()),
         round: 0,
     };
-    for e in rx {
-        if !chat.handle(e) {
-            break;
+    // 設定視窗改了 chat.json（來源、預設模型…）就重新讀；每秒看一次
+    let mut seen = std::fs::read(prefs::Prefs::file()).unwrap_or_default();
+    let mut ui_seen = ui_config();
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_secs(1)) {
+            Ok(e) => {
+                if !chat.handle(e) {
+                    break;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        // 設定視窗改了外觀、送出鍵…就馬上套用
+        let u = ui_config();
+        if u != ui_seen {
+            ui_seen = u;
+            chat.ui.call("config", &ui_seen);
+        }
+        let now = std::fs::read(prefs::Prefs::file()).unwrap_or_default();
+        if now != seen {
+            seen = now;
+            let mine = serde_json::to_vec_pretty(&chat.prefs).unwrap_or_default();
+            if seen != mine {
+                chat.prefs = prefs::Prefs::load();
+                chat.sessions();
+            }
         }
     }
     chat.stop();

@@ -171,6 +171,10 @@ struct App {
     update_at: Option<Instant>,
     ui: Option<Ui>,
     hotkeys: Option<global_hotkey::GlobalHotKeyManager>,
+    /// 目前註冊的快捷鍵（換鍵時要先取消舊的）
+    hotkey_now: Option<global_hotkey::hotkey::HotKey>,
+    /// 這次是開機自動啟動的（不是自己點開）
+    login: bool,
     /// 安裝了哪些元件：(桌面寵物, AI 聊天)
     comps: (bool, bool),
 }
@@ -228,6 +232,8 @@ impl App {
             update_at: None,
             ui: None,
             hotkeys: None,
+            hotkey_now: None,
+            login: std::env::args().any(|a| a == "--login"),
             comps: config::components(),
         }
     }
@@ -291,9 +297,13 @@ impl App {
         }
         self.relay.update(&self.config);
         self.sync_hotkey();
-        // 只裝了 AI 聊天：一打開就是聊天視窗
-        if !self.comps.0 && self.comps.1 {
+        // 有裝聊天：自己點開程式時打開聊天視窗；開機自動啟動時看設定（預設不打開）。只裝桌面寵物就不開視窗
+        if self.comps.1 && (!self.login || self.config.chat_at_login) {
             self.open_chat();
+        }
+        // 舊版設的開機啟動沒有 --login，重新設一次
+        if autostart_on() {
+            set_autostart(true);
         }
         self.check(Instant::now());
         self.draw();
@@ -313,7 +323,11 @@ impl App {
             GlobalHotKeyEvent, GlobalHotKeyManager,
             hotkey::{Code, HotKey, Modifiers},
         };
-        let key = HotKey::new(Some(Modifiers::ALT), Code::Space);
+        let key: HotKey = self
+            .config
+            .hotkey_keys
+            .parse()
+            .unwrap_or_else(|_| HotKey::new(Some(Modifiers::ALT), Code::Space));
         if self.hotkeys.is_none() {
             let Ok(m) = GlobalHotKeyManager::new() else {
                 return;
@@ -327,9 +341,15 @@ impl App {
             self.hotkeys = Some(m);
         }
         if let Some(m) = &self.hotkeys {
-            let _ = m.unregister(key);
-            if self.comps.1 && self.config.hotkey && m.register(key).is_err() {
-                eprintln!("快捷鍵 ⌥Space 被別的程式用了");
+            if let Some(old) = self.hotkey_now.take() {
+                let _ = m.unregister(old);
+            }
+            if self.comps.1 && self.config.hotkey {
+                if m.register(key).is_ok() {
+                    self.hotkey_now = Some(key);
+                } else {
+                    eprintln!("快捷鍵 {} 被別的程式用了", self.config.hotkey_keys);
+                }
             }
         }
     }
@@ -512,9 +532,16 @@ impl App {
             }
         }
         self.save();
-        // 已經在跑時再打開一次（點捷徑、點程式圖示）：打開聊天
-        if fs::remove_file(open_request()).is_ok() {
-            self.open_chat();
+        // 已經在跑時再打開一次（點捷徑、點程式圖示）：打開聊天；聊天視窗要求開設定時寫的是 settings:區
+        if let Ok(req) = fs::read_to_string(open_request()) {
+            let _ = fs::remove_file(open_request());
+            if let Some(area) = req.trim().strip_prefix("settings:") {
+                self.open_settings_at(area);
+            } else if self.comps.1 {
+                self.open_chat();
+            } else {
+                self.open_settings_at("");
+            }
         }
         self.report(&f);
         self.look_for_update(now);
@@ -693,8 +720,15 @@ impl App {
     }
 
     fn open_settings(&mut self) {
+        self.open_settings_at("");
+    }
+
+    /// `area`：「chat」「pet」或空的（首頁）
+    fn open_settings_at(&mut self, area: &str) {
+        let area = if ["chat", "pet"].contains(&area) { area } else { "" };
         if let Some(w) = &mut self.window {
             w.send(&ToSettings::Focus);
+            w.send(&ToSettings::Area(area.into()));
             return;
         }
         let proxy = self.proxy.clone();
@@ -703,6 +737,7 @@ impl App {
         }) {
             Ok(mut w) => {
                 w.send(&ToSettings::Config(Box::new(self.config.clone())));
+                w.send(&ToSettings::Area(area.into()));
                 self.window = Some(w);
                 self.sent = None;
                 self.next_check = Instant::now(); // 馬上送目前狀態過去
@@ -922,7 +957,7 @@ fn autostart() -> Option<auto_launch::AutoLaunch> {
     } else {
         exe.display().to_string()
     };
-    b.set_app_name("Kintoun").set_app_path(&path);
+    b.set_app_name("Kintoun").set_app_path(&path).set_args(&["--login"]);
     #[cfg(target_os = "macos")]
     b.set_use_launch_agent(true);
     b.build().ok()

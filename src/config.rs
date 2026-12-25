@@ -165,6 +165,18 @@ pub struct Config {
     pub hotkey: bool,
     /// 玻璃效果："full"＝完整 Liquid Glass（會折射，改用 Impeller 畫，較吃記憶體）；"lite"＝霧面玻璃（省記憶體）
     pub glass: String,
+    /// 開機自動啟動時也打開聊天視窗（自己點開程式時一定會打開）
+    pub chat_at_login: bool,
+    /// 打開聊天的快捷鍵，例如 "Alt+Space"、"Ctrl+Shift+KeyK"
+    pub hotkey_keys: String,
+    /// 送出訊息："enter"（Shift+Enter 換行）或 "mod_enter"（⌘／Ctrl+Enter 送出，Enter 換行）
+    pub send_key: String,
+    /// 語音輸入的語言，空的＝跟系統
+    pub speech_lang: String,
+    /// 聊天視窗的深淺色："system"、"light"、"dark"
+    pub chat_theme: String,
+    /// 聊天文字大小（12～20）
+    pub chat_font: u32,
 }
 
 impl Config {
@@ -270,6 +282,12 @@ impl Default for Config {
             click_chat: false,
             hotkey: true,
             glass: "full".into(),
+            chat_at_login: false,
+            hotkey_keys: "Alt+Space".into(),
+            send_key: "enter".into(),
+            speech_lang: String::new(),
+            chat_theme: "system".into(),
+            chat_font: 14,
         }
     }
 }
@@ -464,6 +482,19 @@ impl Config {
         self.height = self.height.clamp(80, 600);
         self.opacity = self.opacity.clamp(20, 100);
         self.scale = self.scale.clamp(75, 200);
+        self.chat_font = self.chat_font.clamp(12, 20);
+        if !["full", "lite"].contains(&self.glass.as_str()) {
+            self.glass = "full".into();
+        }
+        if !["enter", "mod_enter"].contains(&self.send_key.as_str()) {
+            self.send_key = "enter".into();
+        }
+        if !["system", "light", "dark"].contains(&self.chat_theme.as_str()) {
+            self.chat_theme = "system".into();
+        }
+        if self.hotkey_keys.trim().is_empty() || self.hotkey_keys.len() > 40 {
+            self.hotkey_keys = "Alt+Space".into();
+        }
         if !["sys", "zh", "ja", "en"].contains(&self.lang.as_str()) {
             self.lang = "sys".into();
         }

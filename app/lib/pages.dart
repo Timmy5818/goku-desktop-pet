@@ -7,9 +7,16 @@ import 'bridge.dart';
 import 'i18n.dart';
 import 'model.dart';
 import 'shell.dart';
+import 'settings_chat.dart';
 import 'ui.dart';
 
 Widget page() => switch (shell.tab) {
+      'home' => const HomePage(),
+      'c_general' => const ChatGeneralPage(),
+      'c_sources' => const ChatSourcesPage(),
+      'c_model' => const ChatModelPage(),
+      'c_look' => const ChatLookPage(),
+      'c_keys' => const ChatKeysPage(),
       'ai' => AiPage(),
       'who' => WhoPage(),
       'look' => LookPage(),

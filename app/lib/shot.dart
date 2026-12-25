@@ -20,6 +20,8 @@ Future<void> autoShots() async {
     if (a[0] != 'scroll') shell.close();
     if (a[0] == 'scroll') {
       shell.body.jumpTo(double.parse(a[1]));
+    } else if (a[0] == 'area') {
+      shell.goArea(a.length > 1 ? a[1] : '');
     } else if (a[0] == 'child') {
       shell.open(a[1], a.length > 2 ? a[2] : '');
     } else {

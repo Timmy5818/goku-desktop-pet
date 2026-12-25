@@ -45,7 +45,7 @@ Future<dynamic> _call(String m, [dynamic a]) async {
   switch (m) {
     case 'pickFolder':
       return getDirectoryPath();
-    case 'clearFind':
+    case 'clearFind' || 'appearance':
       return null;
     case 'pickFiles':
       final fs = await openFiles(
@@ -243,6 +243,9 @@ class ChatModel extends ChangeNotifier {
   bool bigInput = false;
   /// 語音輸入中；開始時輸入框原本的字
   bool listening = false;
+  /// 來自設定：深淺色（system／light／dark）、文字大小、送出鍵、語音語言、快捷鍵
+  String theme = 'system', sendKey = 'enter', speechLang = '', hotkey = '';
+  double font = 14;
   /// 辨識出來的字（邊說邊更新）
   final heard = ValueNotifier<String?>(null);
   List<Msg> found = [];
@@ -395,6 +398,8 @@ void startChat() {
         if (chat.id != null) Bridge.send({'cmd': 'delete', 'id': chat.id});
       case 'regen':
         regenerate();
+      case 'settings':
+        Bridge.send({'cmd': 'settings'});
       case 'dictation':
         final m = a as Map;
         if (m['error'] != null) {
@@ -510,6 +515,16 @@ void startChat() {
       if (m['action'] == 'push') chat.toast.value = '已推送';
       if (m['action'] == 'pull') chat.toast.value = '已拉取';
     }
+    chat.notify();
+  });
+  // 設定視窗改的：深淺色、字大小、送出鍵、語音語言、快捷鍵
+  Bridge.on('config', (a) {
+    chat.theme = '${a['theme'] ?? 'system'}';
+    chat.font = (a['font'] as num? ?? 14).toDouble();
+    chat.sendKey = '${a['sendKey'] ?? 'enter'}';
+    chat.speechLang = '${a['speechLang'] ?? ''}';
+    chat.hotkey = '${a['hotkey'] ?? ''}';
+    if (nativeUi) _call('appearance', chat.theme); // 系統的側欄和工具列也跟著換深淺
     chat.notify();
   });
   Bridge.on('opts', (a) {
@@ -744,9 +759,22 @@ class ChatApp extends StatelessWidget {
   const ChatApp({super.key});
   @override
   Widget build(BuildContext context) {
-    final dark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    return ListenableBuilder(listenable: chat, builder: (context, _) => _app(context));
+  }
+
+  Widget _app(BuildContext context) {
+    final dark = switch (chat.theme) {
+      'light' => false,
+      'dark' => true,
+      _ => MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+    };
     p = Pal(dark);
     return MaterialApp(
+      // 設定裡的文字大小：14 是原本的大小
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(chat.font / 14)),
+        child: child!,
+      ),
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: dark ? Brightness.dark : Brightness.light,
@@ -1694,10 +1722,13 @@ class _PaneState extends State<_Pane> {
                           return KeyEventResult.handled;
                         }
                       }
-                      // Enter 送出，Shift+Enter 換行；輸入法還在選字時不送
+                      // 送出鍵看設定：Enter 送出（Shift+Enter 換行），或 ⌘／Ctrl+Enter 送出（Enter 換行）；輸入法選字時不送
+                      final kb = HardwareKeyboard.instance;
+                      final mod = kb.isMetaPressed || kb.isControlPressed;
+                      final want = chat.sendKey == 'mod_enter' ? mod : !kb.isShiftPressed;
                       if (e is KeyDownEvent &&
                           e.logicalKey == LogicalKeyboardKey.enter &&
-                          !HardwareKeyboard.instance.isShiftPressed &&
+                          want &&
                           !input.value.composing.isValid) {
                         _submit();
                         return KeyEventResult.handled;
@@ -1756,7 +1787,7 @@ class _PaneState extends State<_Pane> {
                       focus.requestFocus();
                       _spokenBase = input.text;
                       chat.heard.value = null;
-                      _call('dictate');
+                      _call('dictate', chat.speechLang);
                     }
                   },
                 );
@@ -2398,7 +2429,8 @@ class _BarState extends State<_Bar> {
         Builder(
           builder: (ctx) => _barBtn(Icons.more_horiz, '更多', () async {
             final b = ctx.findRenderObject() as RenderBox;
-            final i = await _flutterMenu(['Git 面板', '開啟資料夾'], b.localToGlobal(Offset(0, b.size.height)), -1);
+            final i = await _flutterMenu(['Git 面板', '開啟資料夾', '設定…'], b.localToGlobal(Offset(0, b.size.height)), -1);
+            if (i == 2) Bridge.send({'cmd': 'settings'});
             if (i == 0) {
               chat.gitOpen = !chat.gitOpen;
               if (chat.gitOpen) gitDo('status');
