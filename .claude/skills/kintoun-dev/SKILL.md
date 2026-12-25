@@ -82,6 +82,42 @@ description: 開發、修改、測試、打包或發布「筋斗雲」時使用�
 - ARM 版一定要簽章（ad-hoc 就行），沒簽會直接打不開。
 - 沒有「螢幕錄製」權限就截不到桌面。檢查畫面用 `--snapshot`，不需要權限。
 
+## 聊天視窗（2.1 開發中）
+
+```
+悟空（kintoun）──開啟聊天──▶ 聊天管家（kintoun --chat，Rust，src/chat/）⇄ 畫面（同一個 Flutter 程式，KINTOUN_UI=chat）
+                                 └─ 啟動 AI：claude / ssh … claude / agy acp / copilot --acp / HTTP
+```
+
+| 檔案 | 負責什麼 |
+|---|---|
+| `src/chat/mod.rs` | 管家：來源（Source/Backend）、目前對話、權限詢問、和畫面的指令 |
+| `src/chat/claude.rs` | 啟動 `claude -p --input-format/--output-format stream-json`，把輸出翻成統一事件 `Ev`（**有測試**） |
+| `src/chat/history.rs` | 讀 `~/.claude/projects/*/*.jsonl`（官方說格式會變，看不懂的行一律略過） |
+| `src/chat/approve.rs` | 權限詢問：`--permission-prompt-tool mcp__kintoun__approve`，MCP 伺服器就是 `kintoun --perm-mcp <port> <token>`，用本機 TCP＋通行碼問管家 |
+| `src/chat/remote.rs` | SSH：`ssh host -- bash -lc '…claude…'`；遠端權限詢問用內嵌的 Python MCP＋`ssh -R` 反向通道 |
+| `src/chat/acp.rs` | ACP（agy、Copilot）：JSON-RPC；session/load 時的重播不顯示 |
+| `src/chat/api.rs` | OpenAI 相容 `/chat/completions` 串流；金鑰在系統鑰匙圈（keyring） |
+| `src/chat/store.rs` | ACP 與 API 的對話我們自己存：`<設定資料夾>/chats/<來源>/<編號>.json` |
+| `src/chat/git.rs` | Git 面板（只接受 status 列出的相對路徑、合法分支名） |
+| `src/chat/prefs.rs` | `chat.json`：來源名稱／圖示／折疊、釘選、改名、模型等、使用者加的來源 |
+| `app/lib/chat.dart` | 畫面。macOS 側欄（NSOutlineView）、工具列（NSToolbar）、選單、檔案選擇、朗讀在 `MainFlutterWindow.swift` 的 `ChatWindowParts`／`ChatSidebar`；Windows 全部用 Flutter 畫（`_Side`、`_Bar`），呼叫一律經過 `_call()` |
+
+**聊天的規則**
+- **Claude Code 只能啟動使用者自己的 `claude` 指令，不用 Agent SDK、不碰登入資料**（Anthropic 條款：用 Agent SDK 做產品要改用 API 金鑰）。
+- 預設不略過權限；`bypassPermissions` 不出現在畫面的選項裡。
+- 對話在畫面上的編號是「來源/編號」；釘選、改名用這個當 key，**不改 AI 工具自己的紀錄檔**。刪除是移到垃圾桶。
+- 長對話：管家留全部訊息，畫面一次拿 30 則（`PAGE`），清單是倒過來的（一打開就在最下面）。
+- 會讀 `chat` 的 Flutter 元件不要 `const`（`_Pane`、`_Side`、`_Bar` 都踩過：資料變了畫面不動）。
+- 安裝的元件：Mac `/Library/Application Support/Kintoun/components/{pet,chat}`、Windows `<安裝資料夾>\components\`；沒有記號＝兩個都有。
+
+**聊天的開發用開關**（都只影響這次執行）
+- `KINTOUN_CHAT_TEST="[來源|]資料夾|訊息"`：開新對話並送出；`KINTOUN_CHAT_OPEN=來源/編號`：直接打開；`KINTOUN_CHAT_CWD=資料夾`：在那裡開新對話。
+- `KINTOUN_CHAT_AUTO=allow|deny`：權限詢問自動回答（看有沒有接通）。`KINTOUN_CHAT_GIT=1`：一打開就顯示 Git 面板。
+- `KINTOUN_FLUTTER_SIDEBAR=1`：在 Mac 上看 Windows 版畫面。`GOKU_WINSHOT=資料夾`：每 2 秒存視窗截圖。
+- 測 SSH 不用真的主機：做一個假的 `ssh`（略過 `-o -J -R`，把 `--` 後面交給 `bash -c`）放在 PATH 最前面。
+- **測完要刪掉測試留下的 Claude 對話**（`~/.claude/projects/` 裡測試資料夾那幾個），不然會出現在使用者的清單裡。
+
 ## 常做的事
 
 **改內建台詞**：改 `config.rs` 的 `Profile::default()` → `tools/make_font.py <NotoSansJP[wght].ttf> <NotoSansTC[wght].ttf>` → `cargo test`。內嵌的字型只是系統缺字時的備用。
