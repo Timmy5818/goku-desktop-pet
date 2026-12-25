@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'bridge.dart';
+import 'chat_demo.dart';
 import 'i18n.dart';
 import 'model.dart';
 import 'shell.dart';
@@ -19,6 +20,11 @@ Future<void> main() async {
     ..maximumSizeBytes = 24 << 20;
   // 顯示卡那邊的暫存也設上限（預設會留到幾百 MB）；設定畫面不需要那麼多
   SystemChannels.skia.invokeMethod('Skia.setResourceCacheMaxBytes', 16 << 20);
+  // 聊天視窗的畫面樣品（假資料）
+  if (Platform.environment['GOKU_CHAT_DEMO'] != null) {
+    model.init = {'mac': Platform.isMacOS};
+    return runApp(const ChatDemo());
+  }
   await loadI18n();
   Bridge.on('init', (a) {
     model.init = Map<String, dynamic>.from(a)..['mac'] = Platform.isMacOS;
