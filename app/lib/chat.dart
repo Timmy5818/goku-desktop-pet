@@ -943,10 +943,47 @@ class _PaneState extends State<_Pane> {
             ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Text(s, style: _m(12, _C.ink))),
+            child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Text.rich(copy ? _hl(s, lang ?? '') : TextSpan(text: s), style: _m(12, _C.ink))),
           ),
         ]),
       );
+
+  /// 簡單的程式碼上色：註解、字串、數字、常見關鍵字（不求完美，但比單色好讀）
+  static const _kw = {
+    'fn', 'let', 'mut', 'pub', 'use', 'mod', 'impl', 'struct', 'enum', 'match', 'if', 'else', 'for', 'while', 'loop', 'return', 'break',
+    'continue', 'in', 'as', 'const', 'static', 'trait', 'where', 'self', 'Self', 'true', 'false', 'null', 'None', 'Some', 'Ok', 'Err',
+    'class', 'def', 'import', 'from', 'with', 'try', 'except', 'finally', 'raise', 'lambda', 'yield', 'async', 'await', 'new', 'final',
+    'var', 'function', 'export', 'default', 'extends', 'interface', 'type', 'void', 'int', 'double', 'bool', 'String', 'public', 'private',
+    'protected', 'package', 'func', 'go', 'defer', 'case', 'switch', 'then', 'fi', 'do', 'done', 'echo', 'local', 'elif', 'and', 'or', 'not',
+  };
+
+  TextSpan _hl(String code, String lang) {
+    final hash = {'sh', 'bash', 'zsh', 'shell', 'python', 'py', 'ruby', 'rb', 'yaml', 'yml', 'toml', 'dockerfile', 'make'}.contains(lang.toLowerCase());
+    final kw = _C.d ? const Color(0xffff7ab2) : const Color(0xffad3da4);
+    final str = _C.d ? const Color(0xfffc6a5d) : const Color(0xffc41a16);
+    final num = _C.d ? const Color(0xffd9c97c) : const Color(0xff1c00cf);
+    final com = _C.d ? const Color(0xff7f8c98) : const Color(0xff5d6c79);
+    final re = RegExp(hash
+        ? r'''(#[^\n]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_]\w*\b)'''
+        : r'''(//[^\n]*|/\*[\s\S]*?\*/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_]\w*\b)''');
+    final spans = <TextSpan>[];
+    var at = 0;
+    for (final m in re.allMatches(code)) {
+      if (m.start > at) spans.add(TextSpan(text: code.substring(at, m.start)));
+      final t = m.group(0)!;
+      final c = m.group(1) != null
+          ? com
+          : m.group(2) != null
+              ? str
+              : m.group(3) != null
+                  ? num
+                  : (_kw.contains(t) ? kw : null);
+      spans.add(TextSpan(text: t, style: c == null ? null : TextStyle(color: c)));
+      at = m.end;
+    }
+    if (at < code.length) spans.add(TextSpan(text: code.substring(at)));
+    return TextSpan(children: spans);
+  }
 
   // ── Markdown（基本：標題、清單、粗體、行內程式碼、程式碼區塊）──
 
