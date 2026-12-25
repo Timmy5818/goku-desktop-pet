@@ -71,13 +71,26 @@
 
 > **授權注意**：claudecodeui 是 **AGPL-3.0**。只能參考功能和操作方式，**不能複製它的程式碼、樣式檔或圖片**，否則整個專案都要改用 AGPL。
 
-### 技術方向（動工前要再確認）
+### 技術方向（2026-12-25 查過官方文件）
 
-- 優先啟動使用者已經裝好、登入好的指令版工具，讀它們的 JSON 串流輸出，不自己處理帳號。已確認 Antigravity（`agy`）有 `--output-format stream-json`；其他工具動工前逐一確認。
-- 各家輸出先轉成同一種內部格式，畫面只認這一種。
-- API 金鑰存在系統的鑰匙圈／認證管理員，不寫進設定檔。
-- 預設不略過權限確認，AI 要改檔案或執行指令時一定要問過使用者。
-- 動工前要查清楚各家服務條款是否允許第三方程式這樣使用。
+Rust 端寫三種接法，各家輸出先轉成同一種內部格式，畫面只認這一種：
+
+| AI | 接法 | 對話清單 | 權限詢問 |
+|---|---|---|---|
+| Claude Code | `claude -p --output-format stream-json --input-format stream-json --verbose --include-partial-messages` | `--resume <id>`；清單讀 `~/.claude/projects/…/*.jsonl`（官方說格式會變，解析要寬鬆） | `--permission-prompt-tool`（由本程式提供的 MCP 工具回答） |
+| Codex | `codex app-server`（JSON-RPC，官方 VS Code 擴充也用這個） | `thread/list`、`thread/resume` | 伺服器送 `requestApproval` 過來，回 accept／acceptForSession／decline |
+| Copilot | `copilot --acp --stdio`（ACP，預覽版） | `--resume`；`~/.copilot/session-state/` | ACP `session/request_permission` |
+| Antigravity | `agy acp`（ACP） | `--conversation <id>` | ACP `session/request_permission` |
+| SSH 遠端 | 用 `ssh` 在遠端跑上面同樣的指令，走同一套解析 | 同上 | 同上 |
+| 自訂網址 | OpenAI 相容 API，金鑰放鑰匙圈／認證管理員 | 本程式自己存 | 無工具，不需要 |
+
+**服務條款（重要）**
+
+- **Claude**：只能啟動使用者自己登入、**未修改的 `claude` 指令**，本程式**不碰登入資料**。**不要用 Agent SDK 或 claude-agent-acp**，官方寫明用 Agent SDK 做產品要改用 API 金鑰。
+- **Antigravity**：條款明文允許用第三方介面（ACP）或無介面模式包住未修改的 agy；禁止直接拿它的登入資料、當模型代理。
+- **Codex**：官方允許開源、本機執行的程式透過 app-server 使用 ChatGPT 方案；要用自己的程式名稱，不能冒充 OpenAI。
+- **Copilot**：官方自己提供 ACP 伺服器，沒有禁止條款。
+- 一律不預設略過權限確認（不帶 `--dangerously-skip-permissions`、`bypassPermissions`、`/yolo` 這類參數）。
 
 ---
 
