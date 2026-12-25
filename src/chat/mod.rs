@@ -61,7 +61,10 @@ impl Ui {
 
     fn call(&mut self, f: &str, arg: &Value) {
         if cfg!(debug_assertions) {
-            eprintln!("→ {f} {}", arg.to_string().chars().take(160).collect::<String>());
+            eprintln!(
+                "→ {f} {}",
+                arg.to_string().chars().take(160).collect::<String>()
+            );
         }
         let mut b = serde_json::to_vec(&json!({"call": f, "arg": arg})).unwrap_or_default();
         b.push(b'\n');
@@ -140,7 +143,12 @@ impl Chat {
                 if let Ok(t) = std::env::var("KINTOUN_CHAT_TEST")
                     && let Some((dir, text)) = t.split_once('|')
                 {
-                    self.cur = Cur { id: None, cwd: dir.into(), run: None, round: 0 };
+                    self.cur = Cur {
+                        id: None,
+                        cwd: dir.into(),
+                        run: None,
+                        round: 0,
+                    };
                     self.ui.call("history", &json!({"id": null, "cwd": dir, "messages": [{"role": "user", "parts": [{"type": "text", "text": text}]}]}));
                     self.cmd(Cmd::Send { text: text.into() });
                 }
@@ -159,7 +167,10 @@ impl Chat {
                         round: 0,
                     };
                 }
-                self.ui.call("history", &json!({"id": id, "item": item, "messages": msgs}));
+                self.ui.call(
+                    "history",
+                    &json!({"id": id, "item": item, "messages": msgs}),
+                );
             }
             Cmd::New => {
                 self.stop();
@@ -168,8 +179,16 @@ impl Chat {
                 } else {
                     dirs::home_dir().unwrap_or_default()
                 };
-                self.cur = Cur { id: None, cwd, run: None, round: 0 };
-                self.ui.call("history", &json!({"id": null, "cwd": self.cur.cwd, "messages": []}));
+                self.cur = Cur {
+                    id: None,
+                    cwd,
+                    run: None,
+                    round: 0,
+                };
+                self.ui.call(
+                    "history",
+                    &json!({"id": null, "cwd": self.cur.cwd, "messages": []}),
+                );
             }
             Cmd::Send { text } => {
                 if self.cur.run.is_none() {
@@ -180,15 +199,21 @@ impl Chat {
                     } else {
                         dirs::home_dir().unwrap_or_default()
                     };
-                    match claude::Run::start(&cwd, self.cur.id.as_deref(), self.path.as_deref(), move |e| {
-                        let _ = tx.send(Event::Ai(g, e));
-                    }) {
+                    match claude::Run::start(
+                        &cwd,
+                        self.cur.id.as_deref(),
+                        self.path.as_deref(),
+                        move |e| {
+                            let _ = tx.send(Event::Ai(g, e));
+                        },
+                    ) {
                         Ok(r) => {
                             self.cur.run = Some(r);
                             self.cur.round = g;
                         }
                         Err(e) => {
-                            self.ui.call("ev", &json!({"kind": "done", "error": e.to_string()}));
+                            self.ui
+                                .call("ev", &json!({"kind": "done", "error": e.to_string()}));
                             return;
                         }
                     }
@@ -197,12 +222,14 @@ impl Chat {
                     && let Err(e) = r.send(&text)
                 {
                     self.cur.run = None;
-                    self.ui.call("ev", &json!({"kind": "done", "error": e.to_string()}));
+                    self.ui
+                        .call("ev", &json!({"kind": "done", "error": e.to_string()}));
                 }
             }
             Cmd::Stop => {
                 self.stop();
-                self.ui.call("ev", &json!({"kind": "done", "stopped": true}));
+                self.ui
+                    .call("ev", &json!({"kind": "done", "stopped": true}));
             }
         }
     }

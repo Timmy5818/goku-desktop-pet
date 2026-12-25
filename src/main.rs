@@ -1,8 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")] // 不要跳出黑色主控台
 
-mod chat;
 mod anim;
 mod canvas;
+mod chat;
 mod clip;
 mod config;
 mod engine;

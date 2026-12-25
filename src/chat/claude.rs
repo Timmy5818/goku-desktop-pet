@@ -38,7 +38,9 @@ impl Ev {
         match self {
             Ev::Session(id) => json!({"kind": "session", "id": id}),
             Ev::Text(t) => json!({"kind": "text", "text": t}),
-            Ev::Tool { id, name, input } => json!({"kind": "tool", "id": id, "name": name, "input": input}),
+            Ev::Tool { id, name, input } => {
+                json!({"kind": "tool", "id": id, "name": name, "input": input})
+            }
             Ev::ToolResult { id, ok, output } => {
                 json!({"kind": "toolResult", "id": id, "ok": ok, "output": output})
             }
@@ -118,18 +120,26 @@ pub fn parse(v: &Value) -> Vec<Ev> {
 
 /// 找 `claude`：從選單列或 Finder 打開的程式，PATH 只有系統路徑，所以多找幾個常見位置
 pub fn bin() -> Option<PathBuf> {
-    let name = if cfg!(windows) { "claude.exe" } else { "claude" };
+    let name = if cfg!(windows) {
+        "claude.exe"
+    } else {
+        "claude"
+    };
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
     if let Some(h) = dirs::home_dir() {
-        dirs.extend([h.join(".local/bin"), h.join(".claude/local"), h.join(".npm-global/bin")]);
+        dirs.extend([
+            h.join(".local/bin"),
+            h.join(".claude/local"),
+            h.join(".npm-global/bin"),
+        ]);
     }
     dirs.extend(["/usr/local/bin".into(), "/opt/homebrew/bin".into()]);
-    if cfg!(windows) {
-        if let Some(a) = dirs::data_dir() {
-            dirs.push(a.join("npm"));
-        }
+    if cfg!(windows)
+        && let Some(a) = dirs::data_dir()
+    {
+        dirs.push(a.join("npm"));
     }
     dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
 }
@@ -140,7 +150,10 @@ pub fn login_path() -> Option<String> {
         return None;
     }
     let sh = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let out = Command::new(sh).args(["-lc", "printf %s \"$PATH\""]).output().ok()?;
+    let out = Command::new(sh)
+        .args(["-lc", "printf %s \"$PATH\""])
+        .output()
+        .ok()?;
     let p = String::from_utf8(out.stdout).ok()?;
     (!p.is_empty()).then_some(p)
 }
@@ -158,7 +171,8 @@ impl Run {
         path: Option<&str>,
         got: impl Fn(Ev) + Send + 'static,
     ) -> std::io::Result<Self> {
-        let exe = bin().ok_or_else(|| std::io::Error::other("找不到 claude，請先安裝 Claude Code"))?;
+        let exe =
+            bin().ok_or_else(|| std::io::Error::other("找不到 claude，請先安裝 Claude Code"))?;
         let mut c = Command::new(exe);
         c.current_dir(cwd)
             .args([
@@ -232,7 +246,9 @@ mod tests {
             vec![Ev::Session("abc".into())]
         );
         assert_eq!(
-            p(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hi"}}}"#),
+            p(
+                r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hi"}}}"#
+            ),
             vec![Ev::Text("hi".into())]
         );
         // 思考內容和工具輸入的片段不顯示
@@ -241,26 +257,52 @@ mod tests {
         // 完整的文字訊息不重複送（已經逐字送過）
         assert!(p(r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"hi"}]}}"#).is_empty());
         assert_eq!(
-            p(r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"echo ok"}}]}}"#),
-            vec![Ev::Tool { id: "t1".into(), name: "Bash".into(), input: json!({"command":"echo ok"}) }]
+            p(
+                r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"echo ok"}}]}}"#
+            ),
+            vec![Ev::Tool {
+                id: "t1".into(),
+                name: "Bash".into(),
+                input: json!({"command":"echo ok"})
+            }]
         );
         assert_eq!(
-            p(r#"{"type":"user","parent_tool_use_id":null,"message":{"content":[{"tool_use_id":"t1","type":"tool_result","content":"ok","is_error":false}]}}"#),
-            vec![Ev::ToolResult { id: "t1".into(), ok: true, output: "ok".into() }]
+            p(
+                r#"{"type":"user","parent_tool_use_id":null,"message":{"content":[{"tool_use_id":"t1","type":"tool_result","content":"ok","is_error":false}]}}"#
+            ),
+            vec![Ev::ToolResult {
+                id: "t1".into(),
+                ok: true,
+                output: "ok".into()
+            }]
         );
         assert_eq!(
-            p(r#"{"type":"user","parent_tool_use_id":null,"message":{"content":[{"tool_use_id":"t2","type":"tool_result","content":[{"type":"text","text":"a"},{"type":"text","text":"b"}],"is_error":true}]}}"#),
-            vec![Ev::ToolResult { id: "t2".into(), ok: false, output: "a\nb".into() }]
+            p(
+                r#"{"type":"user","parent_tool_use_id":null,"message":{"content":[{"tool_use_id":"t2","type":"tool_result","content":[{"type":"text","text":"a"},{"type":"text","text":"b"}],"is_error":true}]}}"#
+            ),
+            vec![Ev::ToolResult {
+                id: "t2".into(),
+                ok: false,
+                output: "a\nb".into()
+            }]
         );
         // 子代理的不顯示
         assert!(p(r#"{"type":"assistant","parent_tool_use_id":"t9","message":{"content":[{"type":"tool_use","id":"x","name":"Read","input":{}}]}}"#).is_empty());
         assert_eq!(
-            p(r#"{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.5,"session_id":"abc"}"#),
-            vec![Ev::Done { cost: 0.5, error: None }]
+            p(
+                r#"{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.5,"session_id":"abc"}"#
+            ),
+            vec![Ev::Done {
+                cost: 0.5,
+                error: None
+            }]
         );
         assert_eq!(
             p(r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#),
-            vec![Ev::Done { cost: 0.0, error: Some("error_during_execution".into()) }]
+            vec![Ev::Done {
+                cost: 0.0,
+                error: Some("error_during_execution".into())
+            }]
         );
     }
 }

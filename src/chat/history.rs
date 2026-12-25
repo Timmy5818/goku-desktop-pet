@@ -63,14 +63,16 @@ pub fn summarize(file: &Path) -> Option<Item> {
         .map_while(Result::ok)
         .take(400)
     {
-        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
         if v["type"] == "custom-title" {
             custom = v["customTitle"].as_str().map(str::to_owned);
         }
-        if cwd.is_empty() {
-            if let Some(c) = v["cwd"].as_str() {
-                cwd = c.to_owned();
-            }
+        if cwd.is_empty()
+            && let Some(c) = v["cwd"].as_str()
+        {
+            cwd = c.to_owned();
         }
         if title.is_none() {
             title = user_text(&v);
@@ -101,7 +103,7 @@ pub fn list(root: &Path) -> Vec<Item> {
         .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
         .filter_map(|p| summarize(&p))
         .collect();
-    v.sort_by(|a, b| b.time.cmp(&a.time));
+    v.sort_by_key(|i| std::cmp::Reverse(i.time));
     v.truncate(300);
     v
 }
@@ -121,9 +123,13 @@ pub fn find(root: &Path, id: &str) -> Option<PathBuf> {
 /// `[{role:"user", parts:[{type:"text"}]}, {role:"assistant", parts:[{type:"text"}|{type:"tool", id, name, input, ok, output}]}]`
 pub fn load(file: &Path) -> Vec<Value> {
     let mut out: Vec<Value> = vec![];
-    let Ok(f) = fs::File::open(file) else { return out };
+    let Ok(f) = fs::File::open(file) else {
+        return out;
+    };
     for line in BufReader::new(f).lines().map_while(Result::ok) {
-        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
         if v["isSidechain"] == true {
             continue;
         }
@@ -131,7 +137,9 @@ pub fn load(file: &Path) -> Vec<Value> {
             out.push(json!({"role": "user", "parts": [{"type": "text", "text": t}]}));
             continue;
         }
-        let Some(blocks) = v["message"]["content"].as_array() else { continue };
+        let Some(blocks) = v["message"]["content"].as_array() else {
+            continue;
+        };
         if v["type"] == "assistant" {
             if out.last().is_none_or(|m| m["role"] != "assistant") {
                 out.push(json!({"role": "assistant", "parts": []}));
@@ -200,7 +208,10 @@ mod tests {
         )
         .unwrap();
         let s = summarize(&f).unwrap();
-        assert_eq!((s.id.as_str(), s.title.as_str(), s.cwd.as_str()), ("abc-123", "幫我 看一下", "/tmp/x"));
+        assert_eq!(
+            (s.id.as_str(), s.title.as_str(), s.cwd.as_str()),
+            ("abc-123", "幫我 看一下", "/tmp/x")
+        );
         assert_eq!(list(&dir).len(), 1);
         assert_eq!(find(&dir, "abc-123"), Some(f.clone()));
         assert_eq!(find(&dir, "../x"), None);
