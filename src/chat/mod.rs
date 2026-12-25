@@ -280,18 +280,35 @@ fn home() -> String {
         .into_owned()
 }
 
-/// 在 PATH（含使用者終端機的 PATH）裡找指令
+/// 在 PATH（含使用者終端機的 PATH）和常見的安裝位置裡找指令
 fn which(name: &str, path: Option<&str>) -> Option<PathBuf> {
     let p = path
         .map(String::from)
-        .or_else(|| std::env::var("PATH").ok())?;
-    let exe = if cfg!(windows) && !name.ends_with(".exe") {
-        format!("{name}.exe")
+        .or_else(|| std::env::var("PATH").ok())
+        .unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(&p).collect();
+    // 剛裝好、還沒重新登入時，PATH 裡可能還沒有
+    if let Some(h) = dirs::home_dir() {
+        dirs.push(h.join(".local/bin"));
+    }
+    if cfg!(windows) {
+        if let Some(l) = dirs::data_local_dir() {
+            dirs.push(l.join("agy").join("bin"));
+        }
+        if let Some(a) = dirs::data_dir() {
+            dirs.push(a.join("npm"));
+        }
     } else {
-        name.to_owned()
+        dirs.extend(["/usr/local/bin".into(), "/opt/homebrew/bin".into()]);
+    }
+    // Windows：npm 裝的工具是 .cmd
+    let names: Vec<String> = if cfg!(windows) && !name.contains('.') {
+        vec![format!("{name}.exe"), format!("{name}.cmd")]
+    } else {
+        vec![name.to_owned()]
     };
-    std::env::split_paths(&p)
-        .map(|d| d.join(&exe))
+    dirs.iter()
+        .flat_map(|d| names.iter().map(move |n| d.join(n)))
         .find(|f| f.is_file())
 }
 
