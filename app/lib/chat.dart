@@ -42,6 +42,10 @@ Future<dynamic> _call(String m, [dynamic a]) async {
   }
   if (Platform.isMacOS) return _native.invokeMethod(m, a); // 測試模式：其他還是交給 macOS
   switch (m) {
+    case 'pickFolder':
+      return getDirectoryPath();
+    case 'clearFind':
+      return null;
     case 'pickFiles':
       final fs = await openFiles(
           acceptedTypeGroups: a == 'images' ? [const XTypeGroup(label: '圖片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic'])] : const []);
@@ -431,11 +435,16 @@ void startChat() {
     chat.used = stat?['used'] as int?;
     chat.turnMs = stat?['turnMs'] as int?;
     final sm = '${stat?['model'] ?? ''}';
-    if (sm.isNotEmpty && chat.realModel.isEmpty) chat.realModel = sm;
+    chat.realModel = sm;
     _stopTicker();
     _readBranch();
+    if (chat.find.isNotEmpty) _call('clearFind');
     chat.find = '';
     chat.found = [];
+    if (chat.gitOpen) {
+      chat.gitDiff = null;
+      gitDo('status');
+    }
     if (chat.id != null || chat.msgs.isNotEmpty) chat.picking = false;
     chat.notify();
     _pushSidebar();
@@ -539,7 +548,10 @@ void _onEv(Map e) {
     case 'session':
       final first = chat.id == null;
       chat.id = e['id'] as String?;
-      if (first) _pushTitle();
+      if (first) {
+        _pushTitle();
+        _pushSidebar();
+      }
     case 'text':
       final m = _assistant();
       if (m.parts.isEmpty || m.parts.last.type != 'text') m.parts.add(Part.text(''));
@@ -2086,6 +2098,7 @@ class _SideState extends State<_Side> {
     if (i < 0) return;
     switch (items[i]) {
       case '在這裡開新對話':
+        chat.picking = true;
         Bridge.send({'cmd': 'new', 'source': id});
       case '重新整理':
         Bridge.send({'cmd': 'refresh'});
@@ -2203,7 +2216,10 @@ class _SideState extends State<_Side> {
                   final b = ctx.findRenderObject() as RenderBox;
                   _addSource(b.localToGlobal(Offset(0, b.size.height)));
                 })),
-            _barBtn(Icons.add, '新對話', () => Bridge.send({'cmd': 'new'})),
+            _barBtn(Icons.add, '新對話', () {
+              chat.picking = true;
+              Bridge.send({'cmd': 'new'});
+            }),
             const SizedBox(width: 6),
           ]),
         ),

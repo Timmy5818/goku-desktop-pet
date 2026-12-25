@@ -238,6 +238,10 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
         self?.setTitle(a["text"] as? String ?? "", editable: a["editable"] as? Bool ?? false)
       } else if call.method == "menu", let a = call.arguments as? [String: Any] {
         return self?.popMenu(a, result) ?? result(-1)
+      } else if call.method == "clearFind" {
+        if let f = self?.window?.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == "find" })?.view as? NSSearchField {
+          f.stringValue = ""
+        }
       } else if call.method == "chrome", let picking = call.arguments as? Bool {
         self?.chrome(picking)
       } else if call.method == "pickFolder" {
