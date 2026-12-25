@@ -227,6 +227,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     super.init()
     let vc = FlutterViewController()
     RegisterGeneratedPlugins(registry: vc)
+    vc.registrar(forPlugin: "GokuGlass").register(GlassButtonFactory(messenger: vc.engine.binaryMessenger), withId: "goku/glass")
     flutterView = vc.view
     ch = FlutterMethodChannel(name: "goku/chat", binaryMessenger: vc.engine.binaryMessenger)
     side.send = { [weak self] m, a in self?.ch.invokeMethod(m, arguments: a) }
@@ -237,6 +238,8 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
         self?.setTitle(a["text"] as? String ?? "", editable: a["editable"] as? Bool ?? false)
       } else if call.method == "menu", let a = call.arguments as? [String: Any] {
         return self?.popMenu(a, result) ?? result(-1)
+      } else if call.method == "pickFolder" {
+        return self?.pickFolder(result) ?? result(nil)
       } else if call.method == "pickFiles" {
         return self?.pickFiles(call.arguments as? String == "images", result) ?? result(nil)
       } else if call.method == "speak", let a = call.arguments as? [String: Any] {
@@ -363,6 +366,16 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     menuResult = nil
   }
 
+  private func pickFolder(_ result: @escaping FlutterResult) {
+    guard let w = window else { return result(nil) }
+    let p = NSOpenPanel()
+    p.canChooseFiles = false
+    p.canChooseDirectories = true
+    p.canCreateDirectories = true
+    p.message = "選 AI 要工作的專案資料夾"
+    p.beginSheetModal(for: w) { r in result(r == .OK ? p.url?.path : nil) }
+  }
+
   private func pickFiles(_ images: Bool, _ result: @escaping FlutterResult) {
     guard let w = window else { return result(nil) }
     let p = NSOpenPanel()
@@ -377,7 +390,19 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
   @objc private func reveal() { ch.invokeMethod("reveal", arguments: nil) }
   @objc private func copyAll() { ch.invokeMethod("copyAll", arguments: nil) }
 
-  @objc private func deleteCur() { ch.invokeMethod("deleteCur", arguments: nil) }
+  /// 刪除前先問一次
+  @objc private func askDelete() {
+    guard let w = window else { return }
+    let a = NSAlert()
+    a.messageText = "刪除這段對話？"
+    a.informativeText = "對話紀錄會移到垃圾桶，需要時可以從垃圾桶救回來。"
+    a.alertStyle = .warning
+    a.addButton(withTitle: "刪除").hasDestructiveAction = true
+    a.addButton(withTitle: "取消")
+    a.beginSheetModal(for: w) { [weak self] r in
+      if r == .alertFirstButtonReturn { self?.ch.invokeMethod("deleteCur", arguments: nil) }
+    }
+  }
   @objc private func found(_ f: NSSearchField) { ch.invokeMethod("find", arguments: f.stringValue) }
 
   // ── 標題：工具列正中間，點一下就能改 ──
@@ -450,7 +475,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.flexibleSpace, .toggleSidebar, ID.list, .sidebarTrackingSeparator, ID.new, .flexibleSpace, ID.title, .flexibleSpace, ID.find, ID.act, ID.more]
+    [.flexibleSpace, .toggleSidebar, ID.list, .sidebarTrackingSeparator, ID.new, .flexibleSpace, ID.title, .flexibleSpace, ID.find, ID.more]
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -488,18 +513,22 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
       return it
     case ID.find:
       // 對話中搜尋（跟 Siri 一樣放右上角）
-      let it = NSSearchToolbarItem(itemIdentifier: id)
-      it.searchField.placeholderString = "搜尋這段對話"
-      it.searchField.sendsSearchStringImmediately = true
-      it.searchField.target = self
-      it.searchField.action = #selector(found(_:))
-      it.preferredWidthForSearchField = 200
+      // 固定寬度的搜尋框：點了只出現藍框，不會伸縮、不會把標題擠歪
+      let it = NSToolbarItem(itemIdentifier: id)
+      let f = NSSearchField()
+      f.placeholderString = "搜尋這段對話"
+      f.sendsSearchStringImmediately = true
+      f.target = self
+      f.action = #selector(found(_:))
+      f.translatesAutoresizingMaskIntoConstraints = false
+      f.widthAnchor.constraint(equalToConstant: 200).isActive = true
+      it.view = f
       it.label = "搜尋"
       return it
     case ID.act:
       let it = NSToolbarItem(itemIdentifier: id)
       it.target = self
-      it.action = #selector(deleteCur)
+      it.action = #selector(askDelete)
       it.image = img("trash", "刪除")
       it.label = "刪除"
       it.isBordered = true
@@ -510,10 +539,13 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
       it.label = "更多"
       it.showsIndicator = false
       let m = NSMenu()
-      for (t, a) in [("Git 面板", #selector(gitPanel)), ("在 Finder 中顯示資料夾", #selector(reveal)), ("-", nil), ("複製整段對話", #selector(copyAll))] as [(String, Selector?)] {
+      for (t, a) in [("Git 面板", #selector(gitPanel)), ("在 Finder 中顯示資料夾", #selector(reveal)), ("-", nil), ("複製整段對話", #selector(copyAll)), ("-", nil), ("刪除這段對話…", #selector(askDelete))] as [(String, Selector?)] {
         if t == "-" { m.addItem(.separator()); continue }
         let x = NSMenuItem(title: t, action: a, keyEquivalent: "")
         x.target = self
+        if a == #selector(askDelete) {
+          x.attributedTitle = NSAttributedString(string: t, attributes: [.foregroundColor: NSColor.systemRed])
+        }
         m.addItem(x)
       }
       it.menu = m
@@ -976,4 +1008,70 @@ final class SideRow: NSTableRowView {
     NSColor.separatorColor.setFill()
     NSRect(x: 14, y: bounds.maxY - 1, width: bounds.width - 28, height: 1).fill()
   }
+}
+
+
+/// Liquid Glass 的圓形按鈕（系統真正的 NSButton，macOS 26 的 .glass 樣式）。
+/// Dart 用 AppKitView(viewType: "goku/glass")；每顆有自己的 goku/glass/<id> 通道：Dart 送 set、這邊送 tap。
+class GlassButtonFactory: NSObject, FlutterPlatformViewFactory {
+  private let messenger: FlutterBinaryMessenger
+  init(messenger: FlutterBinaryMessenger) { self.messenger = messenger }
+  func create(withViewIdentifier viewId: Int64, arguments args: Any?) -> NSView {
+    GlassButtonView(id: viewId, args: args as? [String: Any] ?? [:], messenger: messenger)
+  }
+  func createArgsCodec() -> (NSObjectProtocol & FlutterMessageCodec)? { FlutterStandardMessageCodec.sharedInstance() }
+}
+
+class GlassButtonView: NSView {
+  private let b = NSButton()
+  private let ch: FlutterMethodChannel
+
+  init(id: Int64, args: [String: Any], messenger: FlutterBinaryMessenger) {
+    ch = FlutterMethodChannel(name: "goku/glass/\(id)", binaryMessenger: messenger)
+    super.init(frame: .zero)
+    b.title = ""
+    b.imagePosition = .imageOnly
+    if #available(macOS 26.0, *) {
+      b.bezelStyle = .glass
+    } else {
+      b.bezelStyle = .circular
+    }
+    b.controlSize = .large
+    b.focusRingType = .none
+    b.target = self
+    b.action = #selector(tap)
+    b.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(b)
+    NSLayoutConstraint.activate([
+      b.centerXAnchor.constraint(equalTo: centerXAnchor),
+      b.centerYAnchor.constraint(equalTo: centerYAnchor),
+      b.widthAnchor.constraint(equalTo: b.heightAnchor),
+    ])
+    apply(args)
+    ch.setMethodCallHandler { [weak self] call, result in
+      if call.method == "set" { self?.apply(call.arguments as? [String: Any] ?? [:]) }
+      result(nil)
+    }
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  private func apply(_ a: [String: Any]) {
+    let sym = a["symbol"] as? String ?? "plus"
+    let img = NSImage(systemSymbolName: sym, accessibilityDescription: a["tip"] as? String)
+    b.image = img?.withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
+    b.toolTip = a["tip"] as? String
+    // 送出鈕：藍色的玻璃
+    if a["blue"] as? Bool == true {
+      b.bezelColor = .controlAccentColor
+      b.contentTintColor = .white
+    } else {
+      b.bezelColor = nil
+      b.contentTintColor = .labelColor
+    }
+  }
+
+  @objc private func tap() { ch.invokeMethod("tap", arguments: nil) }
+
+  deinit { ch.setMethodCallHandler(nil) }
 }

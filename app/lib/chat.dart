@@ -232,6 +232,8 @@ class ChatModel extends ChangeNotifier {
   int? used;
   /// 對話中搜尋：關鍵字與找到的訊息
   String find = '';
+  /// 開新對話時的選擇器：要用哪個 AI、在哪個專案位置
+  bool picking = false;
   List<Msg> found = [];
   DateTime? turnStart;
   int? turnMs;
@@ -345,6 +347,7 @@ void startChat() {
       case 'select':
         if (a != chat.id) Bridge.send({'cmd': 'open', 'id': a});
       case 'new':
+        chat.picking = true;
         Bridge.send({'cmd': 'new', 'source': a});
       case 'refresh':
         Bridge.send({'cmd': 'refresh'});
@@ -426,6 +429,7 @@ void startChat() {
     _readBranch();
     chat.find = '';
     chat.found = [];
+    if (chat.id != null || chat.msgs.isNotEmpty) chat.picking = false;
     chat.notify();
     _pushSidebar();
     _pushTitle();
@@ -617,6 +621,7 @@ void send(String text) {
   final wasOpen = chat.opened;
   chat.opened = true;
   chat.msgs.add(Msg('user', [Part.text(t)], files));
+  chat.picking = false;
   chat.busy = true;
   _startTicker();
   chat.notify();
@@ -681,12 +686,12 @@ List<String> _statusSegs() {
   final segs = <String>[];
   if (_claudeSrc) {
     final limit = model.toLowerCase().contains('1m') ? 1000000 : 200000;
-    segs.add(chat.used == null ? '上下文 —' : '上下文 已用${(chat.used! * 100 / limit).round().clamp(0, 100)}%');
+    if (chat.used != null) segs.add('對話記憶已用 ${(chat.used! * 100 / limit).round().clamp(0, 100)}%');
   }
-  if (chat.branch.isNotEmpty) segs.add('分支 ${chat.branch}');
-  segs.add('本輪 ${_dur(chat.turnMs)}');
-  if (chat.cwd.isNotEmpty) segs.add('資料夾 ${_base(chat.cwd)}');
-  if (model.isNotEmpty) segs.add('模型 ${_pretty(model)}');
+  if (chat.cwd.isNotEmpty) segs.add('專案位置：${_base(chat.cwd)}');
+  if (chat.branch.isNotEmpty) segs.add('Git 分支：${chat.branch}');
+  if (chat.turnMs != null) segs.add('本輪花費時間：${_dur(chat.turnMs)}');
+  if (model.isNotEmpty) segs.add('使用模型：${_pretty(model)}');
   return segs;
 }
 
@@ -823,7 +828,7 @@ class _PaneState extends State<_Pane> {
         child: Column(children: [
           Expanded(
             child: Stack(children: [
-              Positioned.fill(child: chat.opened ? _list() : _empty()),
+              Positioned.fill(child: chat.picking && chat.msgs.isEmpty ? _picker() : (chat.opened ? _list() : _empty())),
               if (far && chat.opened)
                 Positioned(
                   bottom: 10,
@@ -873,6 +878,106 @@ class _PaneState extends State<_Pane> {
 
   Widget _empty() => Center(
         child: Text(chat.claude ? '選左邊的對話接著聊，或直接打字開始新的對話' : '找不到 Claude Code，請先安裝並登入', style: _s(14, c: _C.dim)),
+      );
+
+  /// 開新對話：先選 AI（大圖卡片），再選專案位置，下面直接打字送出
+  Widget _picker() {
+    final cur = chat.sources.firstWhere((x) => x['id'] == chat.source, orElse: () => chat.sources.isEmpty ? {} : chat.sources.first);
+    final isApi = '${cur['symbol']}' == 'globe';
+    final remote = '${cur['id']}'.startsWith('ssh-');
+    final dirs = <String>[];
+    for (final x in (cur['sessions'] as List? ?? []).cast<Map>()) {
+      final d = '${x['cwd'] ?? ''}';
+      if (d.isNotEmpty && !dirs.contains(d)) dirs.add(d);
+    }
+    if (chat.cwd.isNotEmpty && !dirs.contains(chat.cwd)) dirs.insert(0, chat.cwd);
+    void pick(String id, String cwd) => Bridge.send({'cmd': 'new', 'source': id, 'cwd': cwd});
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(32, 40 + topPad, 32, 24),
+      child: _w(Column(children: [
+        Text('要跟哪個 AI 聊？', style: _s(22, w: FontWeight.w700)),
+        const SizedBox(height: 6),
+        Text('選好之後，在下面打字送出就會交給它處理', style: _s(13, c: _C.dim)),
+        const SizedBox(height: 28),
+        Wrap(spacing: 14, runSpacing: 14, alignment: WrapAlignment.center, children: [
+          for (final x in chat.sources)
+            GestureDetector(
+              onTap: () => pick('${x['id']}', ''),
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  width: 150,
+                  height: 132,
+                  decoration: BoxDecoration(
+                    color: x['id'] == chat.source ? _C.blue.withValues(alpha: .10) : _C.bubble,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: x['id'] == chat.source ? _C.blue : Colors.transparent, width: 2),
+                  ),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    _bigLogo(x),
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Text('${x['name']}', style: _s(13, w: FontWeight.w600), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+        ]),
+        if (!isApi) ...[
+          const SizedBox(height: 30),
+          Text('專案位置', style: _s(13, c: _C.dim, w: FontWeight.w600)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+            for (final d in dirs.take(8))
+              _chipBtn(_base(d), d == chat.cwd, () => pick(chat.source, d), tip: d),
+            _chipBtn(remote ? '輸入路徑…' : '選擇其他資料夾…', false, () async {
+              final r = remote
+                  ? await _call('prompt', {'title': '遠端的專案路徑', 'value': chat.cwd})
+                  : await _call('pickFolder');
+              if (r is String && r.isNotEmpty) pick(chat.source, r);
+            }),
+          ]),
+          if (chat.cwd.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(chat.cwd, style: _s(11, c: _C.faint)),
+          ],
+        ],
+      ])),
+    );
+  }
+
+  Widget _bigLogo(Map x) {
+    final sym = '${x['symbol']}';
+    final img = x['image'];
+    if (img is String && File(img).existsSync()) {
+      return ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(img), width: 48, height: 48, fit: BoxFit.cover));
+    }
+    if (sym.startsWith('logo:')) {
+      final n = sym.substring(5);
+      return Image.asset('assets/ai/$n.png', width: 48, height: 48, color: n == 'copilot' ? _C.ink : null);
+    }
+    return Icon(sym == 'globe' ? Icons.public : Icons.memory, size: 44, color: _C.dim);
+  }
+
+  Widget _chipBtn(String text, bool on, VoidCallback onTap, {String? tip}) => Tooltip(
+        message: tip ?? '',
+        child: GestureDetector(
+          onTap: onTap,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: on ? _C.blue : _C.bubble,
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(text, style: _s(13, c: on ? Colors.white : _C.ink)),
+            ),
+          ),
+        ),
       );
 
   /// 對話中搜尋的結果：每則顯示關鍵字前後一段，關鍵字標黃
@@ -996,13 +1101,18 @@ class _PaneState extends State<_Pane> {
             ),
           ),
           SizedBox(
-            height: 26,
+            height: 38,
             child: Opacity(
               opacity: hover ? 1 : 0,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                _act(Icons.copy_outlined, '複製', () => _copy(_text(m))),
-                _act(Icons.edit_outlined, '編輯後重新送出', () => chat.draft.value = _text(m)),
-              ]),
+              child: Container(
+                margin: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(color: _C.bubble, borderRadius: BorderRadius.circular(99)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  _pillBtn(Icons.copy_outlined, '複製', () => _copy(_text(m))),
+                  _pillBtn(Icons.edit_outlined, '編輯後重新送出', () => chat.draft.value = _text(m)),
+                ]),
+              ),
             ),
           ),
         ]),
@@ -1186,6 +1296,45 @@ class _PaneState extends State<_Pane> {
         out.add(Padding(padding: const EdgeInsets.only(bottom: 8), child: _box(code.join('\n'), lang: fence.group(1), copy: true)));
         continue;
       }
+      // 表格：| a | b | 下一行是 |---|---|
+      if (l.trimLeft().startsWith('|') && i + 1 < lines.length && RegExp(r'^\s*\|?\s*:?-{2,}').hasMatch(lines[i + 1])) {
+        flush();
+        List<String> cells(String r) {
+          var t = r.trim();
+          if (t.startsWith('|')) t = t.substring(1);
+          if (t.endsWith('|')) t = t.substring(0, t.length - 1);
+          return t.split('|').map((c) => c.trim()).toList();
+        }
+        final head = cells(l);
+        final rows = <List<String>>[];
+        i += 2;
+        while (i < lines.length && lines[i].trimLeft().startsWith('|')) {
+          rows.add(cells(lines[i++]));
+        }
+        out.add(Padding(padding: const EdgeInsets.only(top: 4, bottom: 10), child: _table(head, rows)));
+        continue;
+      }
+      // 分隔線、引言
+      if (RegExp(r'^\s*(-{3,}|\*{3,}|_{3,})\s*$').hasMatch(l)) {
+        flush();
+        out.add(Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Container(height: 1, color: _C.line)));
+        i++;
+        continue;
+      }
+      if (l.trimLeft().startsWith('>')) {
+        flush();
+        final q = <String>[];
+        while (i < lines.length && lines[i].trimLeft().startsWith('>')) {
+          q.add(lines[i++].trimLeft().substring(1).trimLeft());
+        }
+        out.add(Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.only(left: 12),
+          decoration: BoxDecoration(border: Border(left: BorderSide(color: _C.line, width: 3))),
+          child: Text.rich(_inline(q.join('\n'), _s(14, c: _C.dim, h: 1.65))),
+        ));
+        continue;
+      }
       final h = RegExp(r'^(#{1,4})\s+(.*)').firstMatch(l);
       final li = RegExp(r'^(\s*)([-*]|\d+\.)\s+(.*)').firstMatch(l);
       if (h != null) {
@@ -1213,6 +1362,35 @@ class _PaneState extends State<_Pane> {
     }
     flush();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: out);
+  }
+
+  /// 表格（仿 Siri）：表頭小字灰色，資料列一列有淡灰底、一列沒有
+  Widget _table(List<String> head, List<List<String>> rows) {
+    final n = head.length;
+    Widget cell(String t, {bool header = false, bool first = false}) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Text.rich(_inline(t, header
+              ? _s(11.5, c: _C.dim, w: FontWeight.w600)
+              : _s(14, h: 1.45, w: first ? FontWeight.w600 : FontWeight.w400))),
+        );
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 300, maxWidth: 900),
+        child: Table(
+          defaultColumnWidth: const IntrinsicColumnWidth(flex: 1),
+          defaultVerticalAlignment: TableCellVerticalAlignment.top,
+          children: [
+            TableRow(children: [for (var c = 0; c < n; c++) cell(head[c].toUpperCase(), header: true)]),
+            for (var r = 0; r < rows.length; r++)
+              TableRow(
+                decoration: r.isEven ? BoxDecoration(color: _C.bubble.withValues(alpha: .6), borderRadius: BorderRadius.circular(8)) : null,
+                children: [for (var c = 0; c < n; c++) cell(c < rows[r].length ? rows[r][c] : '', first: c == 0)],
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   TextSpan _inline(String s, TextStyle base) {
@@ -1400,9 +1578,19 @@ class _PaneState extends State<_Pane> {
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
         child: _w(Column(children: [
           ListenableBuilder(listenable: input, builder: (context, _) => _slash()),
+          if (chat.opened && !(chat.picking && chat.msgs.isEmpty))
+            Padding(
+              padding: const EdgeInsets.only(left: 52, right: 52, bottom: 6),
+              child: Row(children: [
+                Expanded(
+                  child: Text(_statusSegs().join('   ·   '),
+                      style: _s(12, c: _C.dim), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ]),
+            ),
           // 跟 Siri 一樣：＋在框外左邊，麥克風／送出在框外右邊
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Builder(builder: (ctx) => _round(Icons.add, '加入圖片或檔案', (d) => _pick(d))),
+            GlassBtn(symbol: 'plus', icon: Icons.add, tip: '加入圖片或檔案', onTap: _pick),
             const SizedBox(width: 8),
             Expanded(
               child: Container(
@@ -1456,28 +1644,32 @@ class _PaneState extends State<_Pane> {
             ListenableBuilder(
               listenable: input,
               builder: (context, _) {
-                if (chat.busy) return _round(Icons.stop_rounded, '停止', (_) => Bridge.send({'cmd': 'stop'}), filled: true);
-                if (input.text.trim().isNotEmpty || chat.files.isNotEmpty) {
-                  return _round(Icons.arrow_upward, '送出', (_) => _submit(), filled: true, blue: true);
-                }
-                return _round(Icons.mic_none, '語音輸入（系統聽寫）', (_) {
-                  focus.requestFocus();
-                  _call('dictate');
-                });
+                // 同一顆按鈕換圖示，系統的玻璃按鈕不用重建
+                final (sym, ic, tip, blue) = chat.busy
+                    ? ('stop.fill', Icons.stop_rounded, '停止', false)
+                    : (input.text.trim().isNotEmpty || chat.files.isNotEmpty)
+                        ? ('arrow.up', Icons.arrow_upward, '送出', true)
+                        : ('mic', Icons.mic_none, '語音輸入（系統聽寫）', false);
+                return GlassBtn(
+                  symbol: sym,
+                  icon: ic,
+                  tip: tip,
+                  blue: blue,
+                  onTap: (_) {
+                    if (chat.busy) {
+                      Bridge.send({'cmd': 'stop'});
+                    } else if (input.text.trim().isNotEmpty || chat.files.isNotEmpty) {
+                      _submit();
+                    } else {
+                      focus.requestFocus();
+                      _call('dictate');
+                    }
+                  },
+                );
               },
             ),
           ]),
           const SizedBox(height: 6),
-          if (chat.opened)
-            Padding(
-              padding: const EdgeInsets.only(left: 48, right: 48, bottom: 2),
-              child: Row(children: [
-                Expanded(
-                  child: Text(_statusSegs().join('  │  '),
-                      style: _s(12, c: _C.dim), maxLines: 1, overflow: TextOverflow.ellipsis),
-                ),
-              ]),
-            ),
           Row(children: [
             const SizedBox(width: 48),
             Expanded(child: Text('AI 可能會出錯，重要的內容請自己再確認。', style: _s(11, c: _C.faint), overflow: TextOverflow.ellipsis)),
@@ -1490,26 +1682,6 @@ class _PaneState extends State<_Pane> {
             const SizedBox(width: 48),
           ]),
         ])),
-      );
-
-  /// 框外的圓形按鈕（＋、麥克風、送出、停止）
-  Widget _round(IconData ic, String tip, void Function(Offset) onTap, {bool filled = false, bool blue = false}) => Tooltip(
-        message: tip,
-        child: GestureDetector(
-          onTapDown: (d) => onTap(d.globalPosition),
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: blue ? _C.blue : (filled ? _C.bubble : Colors.transparent),
-              ),
-              child: Icon(ic, size: 20, color: blue ? Colors.white : _C.ink),
-            ),
-          ),
-        ),
       );
 
   /// 輸入框裡的附件縮圖（滑過去出現 ✕）
@@ -2180,4 +2352,74 @@ class _DotsPaint extends CustomPainter {
 
   @override
   bool shouldRepaint(_DotsPaint o) => o.t != t || o.color != color;
+}
+
+
+/// Liquid Glass 圓形按鈕：macOS 用系統真正的玻璃按鈕，其他平台自己畫
+class GlassBtn extends StatefulWidget {
+  final String symbol, tip;
+  final IconData icon;
+  final bool blue;
+  final void Function(Offset) onTap;
+  const GlassBtn({super.key, required this.symbol, required this.icon, required this.tip, required this.onTap, this.blue = false});
+  @override
+  State<GlassBtn> createState() => _GlassBtnState();
+}
+
+class _GlassBtnState extends State<GlassBtn> {
+  MethodChannel? _ch;
+
+  Map<String, Object> get _args => {'symbol': widget.symbol, 'tip': widget.tip, 'blue': widget.blue};
+
+  @override
+  void didUpdateWidget(GlassBtn old) {
+    super.didUpdateWidget(old);
+    if (old.symbol != widget.symbol || old.blue != widget.blue) _ch?.invokeMethod('set', _args);
+  }
+
+  Offset _below() {
+    final box = context.findRenderObject() as RenderBox?;
+    return box == null ? Offset.zero : box.localToGlobal(Offset(0, box.size.height + 4));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (nativeUi) {
+      return SizedBox(
+        width: 40,
+        height: 40,
+        child: AppKitView(
+          viewType: 'goku/glass',
+          creationParams: _args,
+          creationParamsCodec: const StandardMessageCodec(),
+          onPlatformViewCreated: (id) {
+            _ch = MethodChannel('goku/glass/$id')
+              ..setMethodCallHandler((c) async {
+                if (c.method == 'tap') widget.onTap(_below());
+              });
+          },
+        ),
+      );
+    }
+    return Tooltip(
+      message: widget.tip,
+      child: GestureDetector(
+        onTapDown: (_) => widget.onTap(_below()),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: widget.blue ? _C.blue : _C.field,
+              border: Border.all(color: _C.line),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .08), blurRadius: 8, offset: const Offset(0, 2))],
+            ),
+            child: Icon(widget.icon, size: 19, color: widget.blue ? Colors.white : _C.ink),
+          ),
+        ),
+      ),
+    );
+  }
 }

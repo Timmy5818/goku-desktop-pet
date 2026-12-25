@@ -47,6 +47,9 @@ enum Cmd {
     New {
         #[serde(default)]
         source: Option<String>,
+        /// 選擇器指定的專案位置（沒給就沿用目前的）
+        #[serde(default)]
+        cwd: Option<String>,
     },
     Send {
         text: String,
@@ -1015,7 +1018,7 @@ impl Chat {
                 }
                 self.sessions();
             }
-            Cmd::New { source } => {
+            Cmd::New { source, cwd: want } => {
                 self.stop();
                 self.allowed.clear();
                 let sid = source
@@ -1025,7 +1028,10 @@ impl Chat {
                     self.source(&sid).map(|s| s.backend),
                     Some(Backend::Claude(Some(_)))
                 );
-                let cwd = if sid == self.cur.source
+                let want = want.filter(|w| !w.is_empty() && (remote || PathBuf::from(w).is_dir()));
+                let cwd = if let Some(w) = want {
+                    w
+                } else if sid == self.cur.source
                     && (remote || PathBuf::from(&self.cur.cwd).is_dir())
                 {
                     self.cur.cwd.clone()
