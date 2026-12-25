@@ -1011,7 +1011,7 @@ fn main() {
             std::process::exit(i32::from(!failed.is_empty()));
         }
         "--settings" => return settings_window::run(true, ""),
-        "--chat" => return chat::run(&arg(1)),
+        "--chat" => return chat::run(arg(1)),
         "--perm-mcp" => return chat::approve::serve(arg(1), arg(2)),
         // 開發用：沒有寵物也能打開，直接讀寫設定檔
         "--settings-alone" => return settings_window::run(false, arg(1)),
