@@ -44,11 +44,24 @@ pub struct Prefs {
     pub commands: Vec<String>,
     /// ACP 來源：我們的對話編號（來源/編號）→ AI 那邊的 session 編號，接著聊時用
     pub acp: BTreeMap<String, String>,
+    /// 每個來源最近用過的專案位置（最新的在前面，最多 5 個）
+    pub recent: BTreeMap<String, Vec<String>>,
 }
 
 const MAX_ICON: u64 = 4 << 20;
 
 impl Prefs {
+    /// 記下這次用的專案位置，放到最前面
+    pub fn used(&mut self, source: &str, cwd: &str) {
+        if cwd.is_empty() {
+            return;
+        }
+        let v = self.recent.entry(source.to_owned()).or_default();
+        v.retain(|x| x != cwd);
+        v.insert(0, cwd.to_owned());
+        v.truncate(5);
+    }
+
     fn file() -> std::path::PathBuf {
         crate::config::dir().join("chat.json")
     }

@@ -430,6 +430,7 @@ impl Chat {
                 "symbol": s.symbol,
                 "image": p.icon,
                 "collapsed": p.collapsed,
+                "recent": self.prefs.recent.get(&s.id).cloned().unwrap_or_default(),
                 "removable": s.removable,
                 "error": error,
                 "sessions": list,
@@ -789,6 +790,9 @@ impl Chat {
             return;
         };
         let (text, blocks) = claude::attach(&files, &text);
+        let (sid, cwd) = (self.cur.source.clone(), self.cur.cwd.clone());
+        self.prefs.used(&sid, &cwd);
+        self.prefs.save();
         if src.stored() {
             if self.cur.id.is_none() {
                 self.cur.id = Some(store::new_id());
@@ -1029,8 +1033,15 @@ impl Chat {
                     Some(Backend::Claude(Some(_)))
                 );
                 let want = want.filter(|w| !w.is_empty() && (remote || PathBuf::from(w).is_dir()));
+                let last = self
+                    .prefs
+                    .recent
+                    .get(&sid)
+                    .and_then(|v| v.iter().find(|d| remote || PathBuf::from(d).is_dir()).cloned());
                 let cwd = if let Some(w) = want {
                     w
+                } else if let Some(l) = last {
+                    l
                 } else if sid == self.cur.source
                     && (remote || PathBuf::from(&self.cur.cwd).is_dir())
                 {

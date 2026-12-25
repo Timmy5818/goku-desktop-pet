@@ -885,12 +885,14 @@ class _PaneState extends State<_Pane> {
     final cur = chat.sources.firstWhere((x) => x['id'] == chat.source, orElse: () => chat.sources.isEmpty ? {} : chat.sources.first);
     final isApi = '${cur['symbol']}' == 'globe';
     final remote = '${cur['id']}'.startsWith('ssh-');
-    final dirs = <String>[];
+    // 常用的專案位置：最近用過的優先，不夠再補舊對話用過的，最多 5 個
+    final dirs = <String>[...(cur['recent'] as List? ?? []).map((d) => '$d')];
     for (final x in (cur['sessions'] as List? ?? []).cast<Map>()) {
       final d = '${x['cwd'] ?? ''}';
       if (d.isNotEmpty && !dirs.contains(d)) dirs.add(d);
     }
     if (chat.cwd.isNotEmpty && !dirs.contains(chat.cwd)) dirs.insert(0, chat.cwd);
+    if (dirs.length > 5) dirs.removeRange(5, dirs.length);
     void pick(String id, String cwd) => Bridge.send({'cmd': 'new', 'source': id, 'cwd': cwd});
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(32, 40 + topPad, 32, 24),
@@ -931,7 +933,7 @@ class _PaneState extends State<_Pane> {
           Text('專案位置', style: _s(13, c: _C.dim, w: FontWeight.w600)),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
-            for (final d in dirs.take(8))
+            for (final d in dirs)
               _chipBtn(_base(d), d == chat.cwd, () => pick(chat.source, d), tip: d),
             _chipBtn(remote ? '輸入路徑…' : '選擇其他資料夾…', false, () async {
               final r = remote
