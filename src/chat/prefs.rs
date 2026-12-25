@@ -12,9 +12,25 @@ pub struct Source {
     pub collapsed: bool,
 }
 
+/// 使用者自己加的來源
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Added {
+    pub id: String,
+    /// ssh（遠端 Claude Code）、api（自訂 AI 網址）、acp（其他支援 ACP 的 AI 指令）
+    pub kind: String,
+    pub name: String,
+    pub host: String,
+    pub jump: String,
+    pub url: String,
+    pub model: String,
+    pub command: String,
+}
+
 #[derive(Serialize, Deserialize, Default, Debug)]
 #[serde(default)]
 pub struct Prefs {
+    pub added: Vec<Added>,
     pub sources: BTreeMap<String, Source>,
     /// 釘選的對話（編號）
     pub pinned: Vec<String>,
@@ -26,6 +42,8 @@ pub struct Prefs {
     pub mode: Option<String>,
     /// 上次啟動時 Claude Code 回報的斜線指令（下次一打開就能提示）
     pub commands: Vec<String>,
+    /// ACP 來源：我們的對話編號（來源/編號）→ AI 那邊的 session 編號，接著聊時用
+    pub acp: BTreeMap<String, String>,
 }
 
 const MAX_ICON: u64 = 4 << 20;

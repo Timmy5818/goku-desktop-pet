@@ -3,6 +3,7 @@
 // 這裡只畫右邊的對話，清單資料透過 goku/chat 交給系統側欄。
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -47,6 +48,8 @@ class Msg {
 class ChatModel extends ChangeNotifier {
   List<Map> sources = [];
   String? id;
+  String source = 'local-claude';
+  String sourceName = '本機 · Claude Code';
   String title = '';
   String cwd = '';
   String home = '';
@@ -100,6 +103,7 @@ void _pushSidebar() {
     Map<String, String> row(Map s) =>
         {'key': '${s['id']}', 'title': '${s['title']}', 'date': _when(s['time'] as int? ?? 0), 'pinned': s['pinned'] == true ? '1' : ''};
     final rows = <Map<String, String>>[];
+    if (src['error'] != null) rows.add({'group': '${src['error']}'});
     final pins = all.where((s) => s['pinned'] == true).toList();
     if (pins.isNotEmpty) {
       rows.add({'group': '已釘選'});
@@ -119,6 +123,8 @@ void _pushSidebar() {
       'symbol': src['symbol'],
       'image': src['image'],
       'collapsed': src['collapsed'] == true,
+      'removable': src['removable'] == true,
+      'remote': '${src['id']}'.startsWith('ssh-'),
       'rows': rows,
     });
   }
@@ -153,7 +159,13 @@ void startChat() {
       case 'select':
         if (a != chat.id) Bridge.send({'cmd': 'open', 'id': a});
       case 'new':
-        Bridge.send({'cmd': 'new'});
+        Bridge.send({'cmd': 'new', 'source': a});
+      case 'refresh':
+        Bridge.send({'cmd': 'refresh'});
+      case 'addSource':
+        Bridge.send({'cmd': 'addSource', ...Map<String, dynamic>.from(a as Map)});
+      case 'removeSource':
+        Bridge.send({'cmd': 'removeSource', 'source': a});
       case 'icon':
         Bridge.send({'cmd': 'icon', 'source': a['source'], 'path': a['path']});
       case 'rename':
@@ -189,6 +201,9 @@ void startChat() {
   });
   Bridge.on('sessions', (a) {
     chat.sources = List<Map>.from(a['sources'] as List);
+    for (final src in chat.sources) {
+      if (src['id'] == chat.source) chat.sourceName = '${src['name']}';
+    }
     _pushSidebar();
   });
   Bridge.on('history', (a) {
@@ -202,6 +217,10 @@ void startChat() {
     final first = (a['messages'] as List).cast<Map>().where((m) => m['role'] == 'user').firstOrNull;
     if (chat.title.isEmpty && first != null) chat.title = '${(first['parts'] as List).first['text']}'.split('\n').first;
     chat.cwd = '${it?['cwd'] ?? a['cwd'] ?? ''}';
+    if (a['source'] != null) chat.source = '${a['source']}';
+    for (final src in chat.sources) {
+      if (src['id'] == chat.source) chat.sourceName = '${src['name']}';
+    }
     chat.msgs
       ..clear()
       ..addAll((a['messages'] as List).cast<Map>().map(_msg));
@@ -244,7 +263,7 @@ void _onEv(Map e) {
   switch (e['kind']) {
     case 'session':
       final first = chat.id == null;
-      chat.id = '${e['id']}';
+      chat.id = e['id'] as String?;
       if (first) _pushTitle();
     case 'text':
       final m = _assistant();
@@ -534,7 +553,8 @@ class _PaneState extends State<_Pane> {
               padding: const EdgeInsets.only(bottom: 18),
               child: chat.start > 0
                   ? Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.6, color: _C.dim)))
-                  : Text('Claude Code · ${_base(chat.cwd)}', style: _s(12, c: _C.dim), textAlign: TextAlign.center),
+                  : Text(chat.cwd.isEmpty ? chat.sourceName : '${chat.sourceName} · ${_base(chat.cwd)}',
+                      style: _s(12, c: _C.dim), textAlign: TextAlign.center),
             ));
           }
           final m = chat.msgs[k];
@@ -632,6 +652,7 @@ class _PaneState extends State<_Pane> {
     final inp = x.input is Map ? x.input as Map : const {};
     var target = v == null || v.$3.isEmpty ? '' : '${inp[v.$3] ?? ''}';
     if (v == null) target = inp.values.whereType<String>().firstOrNull ?? '';
+    if (target == x.name) target = '';
     if (x.name == 'Read' || x.name == 'Write' || x.name.contains('Edit')) {
       if (chat.cwd.isNotEmpty && target.startsWith('${chat.cwd}/')) target = target.substring(chat.cwd.length + 1);
     }
@@ -749,12 +770,20 @@ class _PaneState extends State<_Pane> {
 
   TextSpan _inline(String s, TextStyle base) {
     final spans = <InlineSpan>[];
-    final re = RegExp(r'\*\*(.+?)\*\*|`([^`]+)`');
+    final re = RegExp(r'\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)');
     var at = 0;
     for (final m in re.allMatches(s)) {
       if (m.start > at) spans.add(TextSpan(text: s.substring(at, m.start)));
       if (m.group(1) != null) {
         spans.add(TextSpan(text: m.group(1), style: const TextStyle(fontWeight: FontWeight.w600)));
+      } else if (m.group(3) != null) {
+        // 連結：只顯示文字，點了用系統開啟
+        final url = m.group(4)!;
+        spans.add(TextSpan(
+          text: m.group(3),
+          style: TextStyle(color: _C.blue),
+          recognizer: TapGestureRecognizer()..onTap = () => _native.invokeMethod('open', url),
+        ));
       } else {
         spans.add(TextSpan(text: m.group(2), style: _m(base.fontSize! - 1.5, _C.ink).copyWith(backgroundColor: _C.bubble)));
       }
@@ -856,6 +885,8 @@ class _PaneState extends State<_Pane> {
     ('規劃模式', 'plan'),
     ('自動判斷', 'auto'),
   ];
+
+  bool get _isClaude => chat.source == 'local-claude' || chat.source.startsWith('ssh-');
 
   /// claude-opus-5-5 → Opus 5.5
   String _pretty(String id) {
@@ -988,7 +1019,7 @@ class _PaneState extends State<_Pane> {
                             isCollapsed: true,
                             contentPadding: const EdgeInsets.symmetric(vertical: 8),
                             border: InputBorder.none,
-                            hintText: '傳訊息給 Claude Code…',
+                            hintText: '傳訊息給 ${chat.sourceName.split(' · ').last}…',
                             hintStyle: _s(14, c: _C.faint, h: 1.4),
                           ),
                         ),
@@ -1021,10 +1052,12 @@ class _PaneState extends State<_Pane> {
           Row(children: [
             const SizedBox(width: 8),
             Expanded(child: Text('AI 可能會出錯，重要的內容請自己再確認。', style: _s(11, c: _C.faint), overflow: TextOverflow.ellipsis)),
+            if (_isClaude) ...[
             _opt(chat.model == null && chat.realModel.isNotEmpty ? _pretty(chat.realModel) : _label(_models, chat.model, '預設模型'), _models,
                 chat.model, (v) => setOpts(model: v, clearModel: v == null)),
             _opt('思考：${_label(_efforts, chat.effort, '預設')}', _efforts, chat.effort, (v) => setOpts(effort: v ?? '')),
             _opt(_label(_modes, chat.mode, '照 Claude Code 設定'), _modes, chat.mode, (v) => setOpts(mode: v ?? '')),
+            ],
             const SizedBox(width: 56),
           ]),
         ])),

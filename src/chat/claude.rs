@@ -36,6 +36,15 @@ pub enum Ev {
     Done { cost: f64, error: Option<String> },
     /// 程式結束了（被停止、出錯、或輸入關了）
     Exited,
+    /// ACP 的權限詢問：要回給 AI 的編號，以及「允許／都允許／拒絕」各自的選項編號
+    AcpAsk {
+        rpc: Value,
+        tool: String,
+        input: Value,
+        allow: Option<String>,
+        always: Option<String>,
+        reject: Option<String>,
+    },
 }
 
 impl Ev {
@@ -54,6 +63,7 @@ impl Ev {
             }
             Ev::Done { cost, error } => json!({"kind": "done", "cost": cost, "error": error}),
             Ev::Exited => json!({"kind": "exited"}),
+            Ev::AcpAsk { tool, input, .. } => json!({"kind": "ask", "tool": tool, "input": input}),
         }
     }
 }
@@ -196,7 +206,42 @@ pub struct Run {
     input: ChildStdin,
 }
 
+/// claude 的參數（本機和遠端共用）
+pub fn args(resume: Option<&str>, opts: &Opts) -> Vec<String> {
+    let mut a: Vec<String> = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+    ]
+    .map(String::from)
+    .into();
+    let mut kv = |k: &str, v: &Option<String>| {
+        if let Some(v) = v {
+            a.push(k.into());
+            a.push(v.clone());
+        }
+    };
+    kv("--resume", &resume.map(str::to_owned));
+    kv("--model", &opts.model);
+    kv("--effort", &opts.effort);
+    kv("--permission-mode", &opts.mode);
+    if let Some(cfg) = &opts.mcp {
+        a.extend([
+            "--mcp-config".into(),
+            cfg.clone(),
+            "--permission-prompt-tool".into(),
+            super::approve::TOOL.into(),
+        ]);
+    }
+    a
+}
+
 impl Run {
+    /// 本機的 claude
     pub fn start(
         cwd: &Path,
         resume: Option<&str>,
@@ -207,42 +252,18 @@ impl Run {
         let exe =
             bin().ok_or_else(|| std::io::Error::other("找不到 claude，請先安裝 Claude Code"))?;
         let mut c = Command::new(exe);
-        c.current_dir(cwd)
-            .args([
-                "-p",
-                "--input-format",
-                "stream-json",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-                "--include-partial-messages",
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        if let Some(id) = resume {
-            c.args(["--resume", id]);
-        }
-        if let Some(m) = &opts.model {
-            c.args(["--model", m]);
-        }
-        if let Some(e) = &opts.effort {
-            c.args(["--effort", e]);
-        }
-        if let Some(m) = &opts.mode {
-            c.args(["--permission-mode", m]);
-        }
-        if let Some(cfg) = &opts.mcp {
-            c.args([
-                "--mcp-config",
-                cfg,
-                "--permission-prompt-tool",
-                super::approve::TOOL,
-            ]);
-        }
+        c.current_dir(cwd).args(args(resume, opts));
         if let Some(p) = path {
             c.env("PATH", p);
         }
+        Self::spawn(c, got)
+    }
+
+    /// 啟動已經準備好的指令（本機 claude，或 ssh 到遠端跑 claude）
+    pub fn spawn(mut c: Command, got: impl Fn(Ev) + Send + 'static) -> std::io::Result<Self> {
+        c.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

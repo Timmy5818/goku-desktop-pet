@@ -1,0 +1,89 @@
+//! 我們自己存的對話紀錄：給沒有可讀紀錄檔的來源用（agy、Copilot 走 ACP，自訂 AI 網址）。
+//! 一個對話一個 JSON 檔，放在設定資料夾的 `chats/<來源>/<編號>.json`。
+
+use super::history::Item;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{fs, path::PathBuf};
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct Log {
+    pub title: String,
+    pub cwd: String,
+    pub time: i64,
+    /// 和 history::load 一樣的格式
+    pub messages: Vec<Value>,
+}
+
+fn ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() < 120
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn dir(source: &str) -> Option<PathBuf> {
+    ok(source).then(|| crate::config::dir().join("chats").join(source))
+}
+
+fn file(source: &str, id: &str) -> Option<PathBuf> {
+    ok(id).then(|| dir(source).map(|d| d.join(format!("{id}.json"))))?
+}
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+pub fn load(source: &str, id: &str) -> Option<Log> {
+    serde_json::from_slice(&fs::read(file(source, id)?).ok()?).ok()
+}
+
+pub fn save(source: &str, id: &str, log: &Log) {
+    let Some(f) = file(source, id) else { return };
+    if let Some(d) = f.parent() {
+        let _ = fs::create_dir_all(d);
+    }
+    if let Ok(b) = serde_json::to_vec(log) {
+        let tmp = f.with_extension("json.tmp");
+        if fs::write(&tmp, b).is_ok() {
+            let _ = fs::rename(tmp, f);
+        }
+    }
+}
+
+pub fn remove(source: &str, id: &str) -> bool {
+    file(source, id).is_some_and(|f| trash::delete(f).is_ok())
+}
+
+pub fn list(source: &str) -> Vec<Item> {
+    let Some(d) = dir(source) else { return vec![] };
+    let mut v: Vec<Item> = fs::read_dir(d)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            let id = p.file_stem()?.to_str()?.to_owned();
+            if p.extension()? != "json" {
+                return None;
+            }
+            let log: Log = serde_json::from_slice(&fs::read(&p).ok()?).ok()?;
+            Some(Item {
+                id,
+                title: log.title,
+                cwd: log.cwd,
+                time: log.time,
+            })
+        })
+        .collect();
+    v.sort_by_key(|i| std::cmp::Reverse(i.time));
+    v
+}
+
+/// 新的對話編號
+pub fn new_id() -> String {
+    format!("k{:x}{:04x}", now(), std::process::id() & 0xffff)
+}

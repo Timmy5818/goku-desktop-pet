@@ -55,14 +55,19 @@ pub fn summarize(file: &Path) -> Option<Item> {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_millis() as i64);
+    let lines = BufReader::new(fs::File::open(file).ok()?)
+        .lines()
+        .map_while(Result::ok)
+        .take(400);
+    summarize_lines(id, time, lines)
+}
+
+/// 同上，但內容是現成的幾行（遠端用 SSH 讀回來的）
+pub fn summarize_lines(id: String, time: i64, lines: impl Iterator<Item = String>) -> Option<Item> {
     let mut cwd = String::new();
     let mut title = None;
     let mut custom = None;
-    for line in BufReader::new(fs::File::open(file).ok()?)
-        .lines()
-        .map_while(Result::ok)
-        .take(400)
-    {
+    for line in lines {
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -122,11 +127,16 @@ pub fn find(root: &Path, id: &str) -> Option<PathBuf> {
 /// 整段對話，轉成畫面用的格式：
 /// `[{role:"user", parts:[{type:"text"}]}, {role:"assistant", parts:[{type:"text"}|{type:"tool", id, name, input, ok, output}]}]`
 pub fn load(file: &Path) -> Vec<Value> {
-    let mut out: Vec<Value> = vec![];
     let Ok(f) = fs::File::open(file) else {
-        return out;
+        return vec![];
     };
-    for line in BufReader::new(f).lines().map_while(Result::ok) {
+    load_lines(BufReader::new(f).lines().map_while(Result::ok))
+}
+
+/// 同上，但內容是現成的幾行
+pub fn load_lines(lines: impl Iterator<Item = String>) -> Vec<Value> {
+    let mut out: Vec<Value> = vec![];
+    for line in lines {
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
             continue;
         };

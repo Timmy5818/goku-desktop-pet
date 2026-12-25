@@ -240,6 +240,9 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
         return self?.pickFiles(result) ?? result(nil)
       } else if call.method == "speak", let a = call.arguments as? [String: Any] {
         self?.speak(a["text"] as? String ?? "")
+      } else if call.method == "open", let u = call.arguments as? String, let url = URL(string: u),
+                ["http", "https", "file"].contains(url.scheme ?? "") {
+        NSWorkspace.shared.open(url)
       } else if call.method == "dictate" {
         NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
       }
@@ -381,6 +384,28 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     ch.invokeMethod("new", arguments: nil)
   }
 
+  // ── 新增來源：SSH 遠端、自訂 AI 網址、其他 ACP 指令 ──
+  @objc private func addSSH() {
+    side.form("新增 SSH 來源", "連到 VPS 等主機，直接用那台已經裝好、登入好的 Claude Code。連線沿用你的 ~/.ssh/config（要能免密碼登入）。",
+              [("名稱", "例如：家裡 VPS", false), ("主機", "user@host 或 ~/.ssh/config 的別名", false), ("跳板（可空白）", "例如 user@jump-host", false)]) { [weak self] v in
+      self?.ch.invokeMethod("addSource", arguments: ["kind": "ssh", "name": v[0], "host": v[1], "jump": v[2]])
+    }
+  }
+
+  @objc private func addAPI() {
+    side.form("新增 AI 網址", "OpenAI 相容的網址（例如自己架的 Ollama、LM Studio 或其他服務）。金鑰存在系統鑰匙圈。",
+              [("名稱", "例如：家裡的 Ollama", false), ("網址", "https://…/v1 或 http://localhost:11434/v1", false), ("模型", "例如 llama3.1", false), ("金鑰（可空白）", "", true)]) { [weak self] v in
+      self?.ch.invokeMethod("addSource", arguments: ["kind": "api", "name": v[0], "url": v[1], "model": v[2], "key": v[3]])
+    }
+  }
+
+  @objc private func addACP() {
+    side.form("新增 ACP 指令", "其他支援 Agent Client Protocol 的 AI 指令。",
+              [("名稱", "例如：Gemini CLI", false), ("指令", "例如 gemini --experimental-acp", false)]) { [weak self] v in
+      self?.ch.invokeMethod("addSource", arguments: ["kind": "acp", "name": v[0], "command": v[1]])
+    }
+  }
+
   private enum ID {
     static let list = NSToolbarItem.Identifier("list")
     static let new = NSToolbarItem.Identifier("new")
@@ -408,10 +433,16 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     switch id {
     case ID.list:
       let it = NSMenuToolbarItem(itemIdentifier: id)
-      it.image = img("list.bullet", "清單")
-      it.label = "清單"
+      it.image = img("plus.rectangle.on.folder", "新增來源")
       it.showsIndicator = false
-      it.menu = menu(["依專案分組", "依日期排列", "-", "只顯示 Claude Code", "顯示全部 AI"])
+      let m = NSMenu()
+      for (t, a) in [("新增 SSH 來源…", #selector(addSSH)), ("新增 AI 網址…", #selector(addAPI)), ("新增 ACP 指令…", #selector(addACP))] {
+        let x = NSMenuItem(title: t, action: a, keyEquivalent: "")
+        x.target = self
+        m.addItem(x)
+      }
+      it.menu = m
+      it.label = "來源"
       return it
     case ID.new:
       let it = NSToolbarItem(itemIdentifier: id)
@@ -466,6 +497,8 @@ final class SideNode: NSObject {
   let symbol: String
   let image: String?
   var pinned = false
+  var removable = false
+  var remote = false
   var children: [SideNode] = []
   init(_ kind: Kind, key: String, title: String, date: String = "", symbol: String = "", image: String? = nil) {
     self.kind = kind; self.key = key; self.title = title; self.date = date; self.symbol = symbol; self.image = image
@@ -541,6 +574,8 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
       let id = s["id"] as? String ?? ""
       let n = SideNode(.source, key: id, title: s["name"] as? String ?? "",
                        symbol: s["symbol"] as? String ?? "bubble.left", image: s["image"] as? String)
+      n.removable = s["removable"] as? Bool ?? false
+      n.remote = s["remote"] as? Bool ?? false
       if s["collapsed"] as? Bool == true { collapsed.insert(id) } else { collapsed.remove(id) }
       n.children = (s["rows"] as? [[String: String]] ?? []).map { r in
         if let g = r["group"] { return SideNode(.group, key: "", title: g) }
@@ -693,11 +728,69 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
       return
     }
     guard n.kind == .source else { return }
-    for (t, a) in [("更換圖示…", #selector(pickIcon)), ("使用預設圖示", #selector(resetIcon)), ("重新命名…", #selector(rename))] {
+    var items: [(String, Selector?)] = [("在這裡開新對話", #selector(newHere))]
+    if n.remote { items.append(("重新整理", #selector(refresh))) }
+    items += [("-", nil), ("更換圖示…", #selector(pickIcon)), ("使用預設圖示", #selector(resetIcon)), ("重新命名…", #selector(rename))]
+    if n.removable { items += [("-", nil), ("移除這個來源…", #selector(removeSource))] }
+    for (t, a) in items {
+      if t == "-" { menu.addItem(.separator()); continue }
       let it = NSMenuItem(title: t, action: a, keyEquivalent: "")
       it.target = self
       it.isEnabled = t != "使用預設圖示" || n.image != nil
       menu.addItem(it)
+    }
+  }
+
+  @objc private func newHere() {
+    guard let n = menuSource else { return }
+    clear()
+    send?("new", n.key)
+  }
+
+  @objc private func refresh() { send?("refresh", nil) }
+
+  @objc private func removeSource() {
+    guard let n = menuSource, let w = view.window else { return }
+    let a = NSAlert()
+    a.messageText = "移除「\(n.title)」？"
+    a.informativeText = "只會從側欄移除，不會刪除那邊的對話紀錄。"
+    a.addButton(withTitle: "移除").hasDestructiveAction = true
+    a.addButton(withTitle: "取消")
+    a.beginSheetModal(for: w) { [weak self] r in
+      if r == .alertFirstButtonReturn { self?.send?("removeSource", n.key) }
+    }
+  }
+
+  /// 多欄位的表單（系統的提示框＋輸入框）
+  func form(_ title: String, _ info: String, _ fields: [(String, String, Bool)], _ done: @escaping ([String]) -> Void) {
+    guard let w = view.window else { return }
+    let a = NSAlert()
+    a.messageText = title
+    a.informativeText = info
+    a.addButton(withTitle: "新增")
+    a.addButton(withTitle: "取消")
+    let stack = NSStackView()
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 6
+    var inputs: [NSTextField] = []
+    for (label, hint, secure) in fields {
+      let l = NSTextField(labelWithString: label)
+      l.font = .systemFont(ofSize: 11)
+      l.textColor = .secondaryLabelColor
+      let f: NSTextField = secure ? NSSecureTextField(frame: .zero) : NSTextField(frame: .zero)
+      f.placeholderString = hint
+      f.translatesAutoresizingMaskIntoConstraints = false
+      f.widthAnchor.constraint(equalToConstant: 300).isActive = true
+      stack.addArrangedSubview(l)
+      stack.addArrangedSubview(f)
+      inputs.append(f)
+    }
+    stack.frame = NSRect(x: 0, y: 0, width: 300, height: CGFloat(fields.count) * 46)
+    a.accessoryView = stack
+    a.window.initialFirstResponder = inputs.first
+    a.beginSheetModal(for: w) { r in
+      if r == .alertFirstButtonReturn { done(inputs.map { $0.stringValue.trimmingCharacters(in: .whitespaces) }) }
     }
   }
 

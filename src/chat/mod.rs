@@ -1,19 +1,28 @@
 //! 聊天視窗的管家（`kintoun --chat`）：打開 Flutter 畫面，幫畫面跑 AI 工具、讀舊對話。
 //! 和設定視窗一樣，畫面只負責顯示，資料都在這裡。畫面關了，這裡和正在跑的 AI 一起結束。
+//!
+//! 「來源」是一個 AI 的位置：本機 Claude Code、SSH 遠端的 Claude Code、agy／Copilot（ACP）、
+//! 自訂 AI 網址。側欄每個來源一段；對話的編號在畫面上是「來源/編號」。
 
+mod acp;
+mod api;
 pub mod approve;
 mod claude;
 mod history;
 mod prefs;
+mod remote;
+mod store;
 
 use crate::link;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
     io::Write,
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
     sync::mpsc,
+    thread,
 };
 
 /// 畫面送來的
@@ -21,15 +30,21 @@ use std::{
 #[serde(tag = "cmd", rename_all = "camelCase")]
 enum Cmd {
     Ready,
+    /// `id` 是「來源/編號」
     Open {
         id: String,
     },
-    New,
+    /// 在某個來源開新對話（沒給就用目前的來源）
+    New {
+        #[serde(default)]
+        source: Option<String>,
+    },
     Send {
         text: String,
         #[serde(default)]
         files: Vec<String>,
     },
+    Stop,
     /// 模型、思考強度、權限模式；改了下一句話生效
     Opts {
         model: Option<String>,
@@ -41,7 +56,6 @@ enum Cmd {
         id: u64,
         choice: String,
     },
-    Stop,
     /// 來源換圖示（None = 改回預設）
     Icon {
         source: String,
@@ -70,6 +84,27 @@ enum Cmd {
     Delete {
         id: String,
     },
+    /// 重新讀遠端的對話清單
+    Refresh,
+    AddSource {
+        kind: String,
+        name: String,
+        #[serde(default)]
+        host: String,
+        #[serde(default)]
+        jump: String,
+        #[serde(default)]
+        url: String,
+        #[serde(default)]
+        model: String,
+        #[serde(default)]
+        key: String,
+        #[serde(default)]
+        command: String,
+    },
+    RemoveSource {
+        source: String,
+    },
 }
 
 /// 打開對話時先給最後幾則，往上捲再慢慢給，長對話也不會一次吃掉大量記憶體
@@ -77,9 +112,13 @@ const PAGE: usize = 30;
 
 enum Event {
     Ui(Option<Cmd>),
-    /// 第幾次啟動的 claude 送來的（舊的已經停掉的就不理）
+    /// 第幾次啟動的 AI 送來的（舊的已經停掉的就不理）
     Ai(u64, claude::Ev),
     Ask(approve::Ask),
+    /// 遠端的對話清單讀好了
+    Listed(String, Result<Vec<history::Item>, String>),
+    /// 遠端的整段對話讀好了
+    Loaded(String, String, Vec<Value>),
 }
 
 struct Ui {
@@ -130,14 +169,79 @@ impl Drop for Ui {
     }
 }
 
+/// 一個來源怎麼跑
+#[derive(Clone, Debug)]
+enum Backend {
+    /// Claude Code；有 Ssh 就是遠端
+    Claude(Option<remote::Ssh>),
+    /// 支援 ACP 的 AI 指令，例如 `agy acp`
+    Acp(String),
+    Api {
+        url: String,
+        model: String,
+    },
+}
+
+#[derive(Clone, Debug)]
+struct Source {
+    id: String,
+    name: String,
+    symbol: &'static str,
+    backend: Backend,
+    removable: bool,
+}
+
+impl Source {
+    /// 這個來源的紀錄是不是我們自己存的
+    fn stored(&self) -> bool {
+        matches!(self.backend, Backend::Acp(_) | Backend::Api { .. })
+    }
+}
+
+enum Runner {
+    Claude(claude::Run),
+    Acp(acp::Acp),
+    Api(#[allow(dead_code)] api::Call),
+}
+
+/// 等使用者回答的權限詢問
+enum Pending {
+    Mcp(approve::Ask),
+    Acp {
+        rpc: Value,
+        allow: Option<String>,
+        always: Option<String>,
+        reject: Option<String>,
+    },
+}
+
 /// 目前打開的對話
 struct Cur {
+    source: String,
     id: Option<String>,
-    /// 舊對話的全部訊息（只在管家這邊；畫面一次拿一頁）
+    /// 全部訊息（只在管家這邊；畫面一次拿一頁）
     msgs: Vec<Value>,
-    cwd: PathBuf,
-    run: Option<claude::Run>,
+    cwd: String,
+    title: String,
+    run: Option<Runner>,
     round: u64,
+    /// 正在產生的回覆（自己存紀錄的來源，結束時存進 msgs）
+    live: Vec<Value>,
+}
+
+impl Cur {
+    fn new(source: &str, cwd: String) -> Self {
+        Cur {
+            source: source.into(),
+            id: None,
+            msgs: vec![],
+            cwd,
+            title: String::new(),
+            run: None,
+            round: 0,
+            live: vec![],
+        }
+    }
 }
 
 struct Chat {
@@ -147,50 +251,177 @@ struct Chat {
     path: Option<String>,
     prefs: prefs::Prefs,
     gate: Option<approve::Gate>,
-    asks: std::collections::BTreeMap<u64, approve::Ask>,
+    asks: BTreeMap<u64, Pending>,
     ask_id: u64,
     /// 這次對話已經按過「都允許」的工具
-    allowed: std::collections::BTreeSet<String>,
+    allowed: BTreeSet<String>,
+    /// 遠端來源的清單（讀回來的）與錯誤
+    lists: HashMap<String, Result<Vec<history::Item>, String>>,
     cur: Cur,
     round: u64,
 }
 
+fn home() -> String {
+    dirs::home_dir()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// 在 PATH（含使用者終端機的 PATH）裡找指令
+fn which(name: &str, path: Option<&str>) -> Option<PathBuf> {
+    let p = path
+        .map(String::from)
+        .or_else(|| std::env::var("PATH").ok())?;
+    let exe = if cfg!(windows) && !name.ends_with(".exe") {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    std::env::split_paths(&p)
+        .map(|d| d.join(&exe))
+        .find(|f| f.is_file())
+}
+
+fn split_key(key: &str) -> (&str, &str) {
+    key.split_once('/').unwrap_or(("local-claude", key))
+}
+
 impl Chat {
-    /// 側欄：依來源分組。目前只有本機 Claude Code，之後加 VPS、agy…
+    fn sources(&self) -> Vec<Source> {
+        let mut v = vec![Source {
+            id: "local-claude".into(),
+            name: "本機 · Claude Code".into(),
+            symbol: "terminal",
+            backend: Backend::Claude(None),
+            removable: false,
+        }];
+        let p = self.path.as_deref();
+        if which("agy", p).is_some() {
+            v.push(Source {
+                id: "local-agy".into(),
+                name: "本機 · Antigravity".into(),
+                symbol: "atom",
+                backend: Backend::Acp("agy acp".into()),
+                removable: false,
+            });
+        }
+        if which("copilot", p).is_some() {
+            v.push(Source {
+                id: "local-copilot".into(),
+                name: "本機 · Copilot".into(),
+                symbol: "airplane",
+                backend: Backend::Acp("copilot --acp --stdio".into()),
+                removable: false,
+            });
+        }
+        for a in &self.prefs.added {
+            let backend = match a.kind.as_str() {
+                "ssh" => Backend::Claude(Some(remote::Ssh {
+                    host: a.host.clone(),
+                    jump: (!a.jump.is_empty()).then(|| a.jump.clone()),
+                })),
+                "api" => Backend::Api {
+                    url: a.url.clone(),
+                    model: a.model.clone(),
+                },
+                "acp" => Backend::Acp(a.command.clone()),
+                _ => continue,
+            };
+            let symbol = match a.kind.as_str() {
+                "ssh" => "server.rack",
+                "api" => "globe",
+                _ => "cpu",
+            };
+            v.push(Source {
+                id: a.id.clone(),
+                name: a.name.clone(),
+                symbol,
+                backend,
+                removable: true,
+            });
+        }
+        v
+    }
+
+    fn source(&self, id: &str) -> Option<Source> {
+        self.sources().into_iter().find(|s| s.id == id)
+    }
+
+    fn items(&self, s: &Source) -> (Vec<history::Item>, Option<String>) {
+        match &s.backend {
+            Backend::Claude(None) => (
+                self.root.as_deref().map(history::list).unwrap_or_default(),
+                None,
+            ),
+            Backend::Claude(Some(_)) => match self.lists.get(&s.id) {
+                Some(Ok(v)) => (v.clone(), None),
+                Some(Err(e)) => (vec![], Some(e.clone())),
+                None => (vec![], Some("讀取中…".into())),
+            },
+            _ => (store::list(&s.id), None),
+        }
+    }
+
+    /// 側欄：每個來源一段
     fn sessions(&mut self) {
-        let mut list = self.root.as_deref().map(history::list).unwrap_or_default();
-        for it in &mut list {
-            if let Some(t) = self.prefs.titles.get(&it.id) {
-                it.title = t.clone();
+        let mut out = vec![];
+        for s in self.sources() {
+            let (items, error) = self.items(&s);
+            let list: Vec<Value> = items
+                .into_iter()
+                .map(|it| {
+                    let key = format!("{}/{}", s.id, it.id);
+                    let mut v = json!(it);
+                    if let Some(t) = self.prefs.titles.get(&key) {
+                        v["title"] = json!(t);
+                    }
+                    v["pinned"] = json!(self.prefs.pinned.contains(&key));
+                    v["id"] = json!(key);
+                    v
+                })
+                .collect();
+            let p = self.prefs.source(&s.id).clone();
+            out.push(json!({
+                "id": s.id,
+                "name": p.name.unwrap_or(s.name),
+                "symbol": s.symbol,
+                "image": p.icon,
+                "collapsed": p.collapsed,
+                "removable": s.removable,
+                "error": error,
+                "sessions": list,
+            }));
+        }
+        let cur = self
+            .cur
+            .id
+            .as_ref()
+            .map(|i| format!("{}/{i}", self.cur.source));
+        self.ui
+            .call("sessions", &json!({"sources": out, "current": cur}));
+    }
+
+    /// 背景讀遠端清單（網路慢也不會卡住畫面）
+    fn refresh(&mut self) {
+        for s in self.sources() {
+            if let Backend::Claude(Some(ssh)) = s.backend {
+                let tx = self.tx.clone();
+                thread::spawn(move || {
+                    let _ = tx.send(Event::Listed(s.id, ssh.list()));
+                });
             }
         }
-        let pinned = self.prefs.pinned.clone();
-        let list: Vec<Value> = list
-            .into_iter()
-            .map(|it| {
-                let mut v = json!(it);
-                v["pinned"] = json!(pinned.contains(&it.id));
-                v
-            })
-            .collect();
-        let id = "local-claude";
-        let p = self.prefs.source(id).clone();
-        let src = json!({
-            "id": id,
-            "kind": "claude",
-            "name": p.name.unwrap_or_else(|| "本機 · Claude Code".into()),
-            "symbol": "terminal",
-            "image": p.icon,
-            "collapsed": p.collapsed,
-            "sessions": list,
-        });
-        self.ui.call("sessions", &json!({"sources": [src]}));
     }
 
     fn stop(&mut self) {
+        // 正在產生的回覆先存起來
+        self.flush_live();
         self.cur.run = None; // 關掉程式
-        for (_, a) in std::mem::take(&mut self.asks) {
-            a.answer(false);
+        for (_, p) in std::mem::take(&mut self.asks) {
+            if let Pending::Mcp(a) = p {
+                a.answer(false);
+            }
         }
     }
 
@@ -204,7 +435,7 @@ impl Chat {
             model: p.model.clone(),
             effort: p.effort.clone(),
             mode: p.mode.clone(),
-            // 「照 Claude Code 自己的設定」時不接手權限詢問
+            // 「略過權限」時不接手權限詢問
             mcp: if p.mode.as_deref() == Some("bypassPermissions") {
                 None
             } else {
@@ -213,122 +444,438 @@ impl Chat {
         }
     }
 
+    /// 自己存紀錄的來源：把這一輪的回覆存檔
+    fn flush_live(&mut self) {
+        if self.cur.live.is_empty() {
+            return;
+        }
+        let parts = std::mem::take(&mut self.cur.live);
+        self.cur
+            .msgs
+            .push(json!({"role": "assistant", "parts": parts}));
+        self.save_log();
+    }
+
+    fn save_log(&mut self) {
+        let Some(src) = self.source(&self.cur.source) else {
+            return;
+        };
+        let Some(id) = self.cur.id.clone() else {
+            return;
+        };
+        if !src.stored() {
+            return;
+        }
+        let log = store::Log {
+            title: self.cur.title.clone(),
+            cwd: self.cur.cwd.clone(),
+            time: store::now(),
+            messages: self.cur.msgs.clone(),
+        };
+        store::save(&src.id, &id, &log);
+    }
+
+    /// 回覆的事件也記在 live（自己存紀錄的來源用）
+    fn record(&mut self, ev: &claude::Ev) {
+        let live = &mut self.cur.live;
+        match ev {
+            claude::Ev::Text(t) => match live.last_mut() {
+                Some(p) if p["type"] == "text" => {
+                    let s = format!("{}{t}", p["text"].as_str().unwrap_or(""));
+                    p["text"] = json!(s);
+                }
+                _ => live.push(json!({"type": "text", "text": t})),
+            },
+            claude::Ev::Tool { id, name, input } => {
+                live.push(json!({"type": "tool", "id": id, "name": name, "input": input}))
+            }
+            claude::Ev::ToolResult { id, ok, output } => {
+                if let Some(p) = live
+                    .iter_mut()
+                    .find(|p| p["type"] == "tool" && p["id"] == json!(id))
+                {
+                    p["ok"] = json!(ok);
+                    p["output"] = json!(output);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn ask(&mut self, tool: String, input: Value, p: Pending) {
+        if let Ok(v) = std::env::var("KINTOUN_CHAT_AUTO") {
+            // 開發用：KINTOUN_CHAT_AUTO=allow|deny 自動回答（測試權限詢問有沒有接通）
+            eprintln!("auto-{v} {tool}");
+            self.reply(p, if v == "allow" { "allow" } else { "deny" });
+            return;
+        }
+        if self.allowed.contains(&tool) {
+            return self.reply(p, "always");
+        }
+        self.ask_id += 1;
+        let id = self.ask_id;
+        self.ui.call(
+            "ev",
+            &json!({"kind": "ask", "id": id, "tool": tool, "input": input}),
+        );
+        self.asks.insert(id, p);
+    }
+
+    fn reply(&mut self, p: Pending, choice: &str) {
+        match p {
+            Pending::Mcp(a) => a.answer(choice != "deny"),
+            Pending::Acp {
+                rpc,
+                allow,
+                always,
+                reject,
+            } => {
+                let opt = match choice {
+                    "always" => always.or(allow),
+                    "allow" => allow,
+                    _ => reject,
+                };
+                if let Some(Runner::Acp(a)) = &self.cur.run {
+                    a.respond(&rpc, opt.as_deref());
+                }
+            }
+        }
+    }
+
     fn handle(&mut self, e: Event) -> bool {
         match e {
             Event::Ui(None) => return false,
             Event::Ui(Some(c)) => self.cmd(c),
+            Event::Ai(
+                g,
+                claude::Ev::AcpAsk {
+                    rpc,
+                    tool,
+                    input,
+                    allow,
+                    always,
+                    reject,
+                },
+            ) if g == self.cur.round => {
+                self.ask(
+                    tool,
+                    input,
+                    Pending::Acp {
+                        rpc,
+                        allow,
+                        always,
+                        reject,
+                    },
+                );
+            }
             Event::Ai(g, ev) if g == self.cur.round => {
+                self.record(&ev);
                 match &ev {
                     claude::Ev::Session(id) => {
-                        let new = self.cur.id.is_none();
-                        self.cur.id = Some(id.clone());
-                        if new {
-                            self.sessions();
+                        let stored = self.source(&self.cur.source).is_some_and(|s| s.stored());
+                        if stored {
+                            // 紀錄檔用我們自己的編號；AI 的 session 編號記下來，下次接著聊
+                            if let Some(our) = &self.cur.id {
+                                self.prefs
+                                    .acp
+                                    .insert(format!("{}/{our}", self.cur.source), id.clone());
+                                self.prefs.save();
+                            }
+                        } else {
+                            let new = self.cur.id.is_none();
+                            self.cur.id = Some(id.clone());
+                            if new {
+                                self.sessions();
+                            }
+                        }
+                        let key = self
+                            .cur
+                            .id
+                            .as_ref()
+                            .map(|i| format!("{}/{i}", self.cur.source));
+                        self.ui.call("ev", &json!({"kind": "session", "id": key}));
+                        return true;
+                    }
+                    claude::Ev::Done { .. } => {
+                        self.flush_live();
+                        if matches!(
+                            self.source(&self.cur.source).map(|s| s.backend),
+                            Some(Backend::Claude(Some(_)))
+                        ) {
+                            self.refresh();
+                        }
+                        self.sessions();
+                        if matches!(self.cur.run, Some(Runner::Api(_))) {
+                            self.cur.run = None;
                         }
                     }
-                    claude::Ev::Done { .. } => self.sessions(),
                     claude::Ev::Init { commands, .. }
                         if !commands.is_empty() && commands != &self.prefs.commands =>
                     {
-                        self.prefs.commands = commands.clone();
-                        self.prefs.save();
+                        if matches!(
+                            self.source(&self.cur.source).map(|s| s.backend),
+                            Some(Backend::Claude(_))
+                        ) {
+                            self.prefs.commands = commands.clone();
+                            self.prefs.save();
+                        }
                     }
-                    claude::Ev::Exited => self.cur.run = None,
+                    claude::Ev::Exited => {
+                        self.flush_live();
+                        self.cur.run = None;
+                    }
                     _ => {}
                 }
                 self.ui.call("ev", &ev.to_json());
             }
             Event::Ai(..) => {}
             Event::Ask(a) => {
-                if cfg!(debug_assertions) {
-                    eprintln!("ask {} {}", a.tool, a.input);
-                }
-                // 開發用：KINTOUN_CHAT_AUTO=allow|deny 自動回答（測試權限詢問有沒有接通）
-                if let Ok(v) = std::env::var("KINTOUN_CHAT_AUTO") {
-                    eprintln!("auto-{v} {}", a.tool);
-                    a.answer(v == "allow");
-                } else if self.allowed.contains(&a.tool) {
-                    a.answer(true);
-                } else {
-                    self.ask_id += 1;
-                    let id = self.ask_id;
-                    self.ui.call(
-                        "ev",
-                        &json!({"kind": "ask", "id": id, "tool": a.tool, "input": a.input}),
-                    );
-                    self.asks.insert(id, a);
+                let (tool, input) = (a.tool.clone(), a.input.clone());
+                self.ask(tool, input, Pending::Mcp(a));
+            }
+            Event::Listed(id, r) => {
+                self.lists.insert(id, r);
+                self.sessions();
+            }
+            Event::Loaded(source, id, msgs) => {
+                if self.cur.source == source
+                    && self.cur.id.as_deref() == Some(id.as_str())
+                    && self.cur.msgs.is_empty()
+                {
+                    self.cur.msgs = msgs;
+                    self.show_history();
                 }
             }
         }
         true
     }
 
+    fn show_history(&mut self) {
+        let start = self.cur.msgs.len().saturating_sub(PAGE);
+        let page = self.cur.msgs[start..].to_vec();
+        let key = self
+            .cur
+            .id
+            .as_ref()
+            .map(|i| format!("{}/{i}", self.cur.source));
+        let kind = self
+            .source(&self.cur.source)
+            .map(|s| s.name)
+            .unwrap_or_default();
+        self.ui.call(
+            "history",
+            &json!({"id": key, "item": {"title": self.cur.title, "cwd": self.cur.cwd}, "start": start, "messages": page, "source": self.cur.source, "sourceName": kind}),
+        );
+    }
+
+    fn start_run(&mut self) -> Result<(), String> {
+        let src = self.source(&self.cur.source).ok_or("找不到這個來源")?;
+        self.round += 1;
+        let (g, tx) = (self.round, self.tx.clone());
+        let got = move |e| {
+            let _ = tx.send(Event::Ai(g, e));
+        };
+        let run = match &src.backend {
+            Backend::Claude(None) => {
+                let cwd = PathBuf::from(&self.cur.cwd);
+                let cwd = if cwd.is_dir() {
+                    cwd
+                } else {
+                    dirs::home_dir().unwrap_or_default()
+                };
+                Runner::Claude(
+                    claude::Run::start(
+                        &cwd,
+                        self.cur.id.as_deref(),
+                        self.path.as_deref(),
+                        &self.opts(),
+                        got,
+                    )
+                    .map_err(|e| e.to_string())?,
+                )
+            }
+            Backend::Claude(Some(ssh)) => {
+                let c = ssh.command(
+                    &self.cur.cwd,
+                    self.cur.id.as_deref(),
+                    &self.opts(),
+                    self.gate.as_ref(),
+                );
+                Runner::Claude(claude::Run::spawn(c, got).map_err(|e| e.to_string())?)
+            }
+            Backend::Acp(cmd) => {
+                let mut words = cmd.split_whitespace();
+                let prog = words.next().ok_or("沒有指令")?;
+                let exe = which(prog, self.path.as_deref()).unwrap_or_else(|| prog.into());
+                let mut c = Command::new(exe);
+                c.args(words);
+                if let Some(p) = &self.path {
+                    c.env("PATH", p);
+                }
+                let cwd = if PathBuf::from(&self.cur.cwd).is_dir() {
+                    self.cur.cwd.clone()
+                } else {
+                    home()
+                };
+                c.current_dir(&cwd);
+                // 接續：用上次記下的 ACP session 編號
+                let resume = self
+                    .cur
+                    .id
+                    .as_ref()
+                    .and_then(|id| self.prefs.acp.get(&format!("{}/{id}", src.id)).cloned());
+                Runner::Acp(
+                    acp::Acp::start(c, &cwd, resume.as_deref(), got).map_err(|e| e.to_string())?,
+                )
+            }
+            Backend::Api { .. } => return Ok(()), // 每一句話各自送出
+        };
+        self.cur.run = Some(run);
+        self.cur.round = g;
+        Ok(())
+    }
+
+    fn send(&mut self, text: String, files: Vec<String>) {
+        let Some(src) = self.source(&self.cur.source) else {
+            return;
+        };
+        let (text, blocks) = claude::attach(&files, &text);
+        if src.stored() {
+            if self.cur.id.is_none() {
+                self.cur.id = Some(store::new_id());
+                self.cur.title = text.lines().next().unwrap_or("").chars().take(80).collect();
+            }
+            self.cur
+                .msgs
+                .push(json!({"role": "user", "parts": [{"type": "text", "text": text}]}));
+            self.save_log();
+            self.sessions();
+        }
+        if let Backend::Api { url, model } = &src.backend {
+            self.round += 1;
+            let (g, tx) = (self.round, self.tx.clone());
+            let history = &self.cur.msgs[..self.cur.msgs.len().saturating_sub(1)];
+            let msgs = api::messages(history, &text, &blocks);
+            let call = api::start(url, model, api::key(&src.id), msgs, move |e| {
+                let _ = tx.send(Event::Ai(g, e));
+            });
+            self.cur.run = Some(Runner::Api(call));
+            self.cur.round = g;
+            if let Some(id) = &self.cur.id {
+                self.ui.call(
+                    "ev",
+                    &json!({"kind": "session", "id": format!("{}/{id}", src.id)}),
+                );
+            }
+            return;
+        }
+        if self.cur.run.is_none()
+            && let Err(e) = self.start_run()
+        {
+            self.ui.call("ev", &json!({"kind": "done", "error": e}));
+            return;
+        }
+        let r = match &mut self.cur.run {
+            Some(Runner::Claude(r)) => r.send(&text, blocks).map_err(|e| e.to_string()),
+            Some(Runner::Acp(a)) => {
+                a.send(&text, blocks);
+                Ok(())
+            }
+            _ => Err("沒有在跑".into()),
+        };
+        if let Err(e) = r {
+            self.cur.run = None;
+            self.ui.call("ev", &json!({"kind": "done", "error": e}));
+        }
+    }
+
+    fn open(&mut self, key: &str) {
+        let (sid, id) = split_key(key);
+        let Some(src) = self.source(sid) else { return };
+        self.stop();
+        self.allowed.clear();
+        let title = self.prefs.titles.get(key).cloned();
+        match &src.backend {
+            Backend::Claude(None) => {
+                let Some(file) = self.root.as_deref().and_then(|r| history::find(r, id)) else {
+                    return;
+                };
+                let item = history::summarize(&file);
+                self.cur = Cur::new(
+                    sid,
+                    item.as_ref().map(|i| i.cwd.clone()).unwrap_or_default(),
+                );
+                self.cur.title = title.or(item.map(|i| i.title)).unwrap_or_default();
+                self.cur.msgs = history::load(&file);
+            }
+            Backend::Claude(Some(ssh)) => {
+                let item = self
+                    .lists
+                    .get(sid)
+                    .and_then(|l| l.as_ref().ok())
+                    .and_then(|l| l.iter().find(|i| i.id == id).cloned());
+                self.cur = Cur::new(
+                    sid,
+                    item.as_ref().map(|i| i.cwd.clone()).unwrap_or_default(),
+                );
+                self.cur.title = title.or(item.map(|i| i.title)).unwrap_or_default();
+                let (ssh, tx, s, i) = (ssh.clone(), self.tx.clone(), sid.to_owned(), id.to_owned());
+                thread::spawn(move || {
+                    let m = ssh.load(&i);
+                    let _ = tx.send(Event::Loaded(s, i, m));
+                });
+            }
+            _ => {
+                let log = store::load(sid, id).unwrap_or_default();
+                self.cur = Cur::new(sid, log.cwd);
+                self.cur.title = title.unwrap_or(log.title);
+                self.cur.msgs = log.messages;
+            }
+        }
+        self.cur.id = Some(id.to_owned());
+        self.show_history();
+    }
+
     fn cmd(&mut self, c: Cmd) {
         match c {
             Cmd::Ready => {
-                let home = dirs::home_dir().unwrap_or_default();
                 self.ui.call("opts", &self.opts_json());
                 self.ui.call(
                     "init",
-                    &json!({"claude": claude::bin().is_some(), "home": home}),
+                    &json!({"claude": claude::bin().is_some(), "home": home()}),
                 );
                 self.sessions();
+                self.refresh();
                 // 開發用：KINTOUN_CHAT_OPEN=編號 直接打開那個對話
                 if let Ok(id) = std::env::var("KINTOUN_CHAT_OPEN") {
-                    self.cmd(Cmd::Open { id });
+                    self.open(&id);
                 }
-                // 開發用：KINTOUN_CHAT_TEST="資料夾|訊息" 會在那個資料夾開新對話並送出
-                if let Ok(t) = std::env::var("KINTOUN_CHAT_TEST")
-                    && let Some((dir, text)) = t.split_once('|')
-                {
-                    self.cur = Cur {
-                        id: None,
-                        msgs: vec![],
-                        cwd: dir.into(),
-                        run: None,
-                        round: 0,
+                // 開發用：KINTOUN_CHAT_TEST="[來源|]資料夾|訊息" 在那個資料夾開新對話並送出
+                if let Ok(t) = std::env::var("KINTOUN_CHAT_TEST") {
+                    let parts: Vec<&str> = t.splitn(3, '|').collect();
+                    let (src, dir, text) = match parts[..] {
+                        [s, d, t] => (s, d, t),
+                        [d, t] => ("local-claude", d, t),
+                        _ => return,
                     };
-                    self.ui.call("history", &json!({"id": null, "cwd": dir, "messages": [{"role": "user", "parts": [{"type": "text", "text": text}]}]}));
-                    self.cmd(Cmd::Send {
-                        text: text.into(),
-                        files: vec![],
-                    });
+                    self.cur = Cur::new(src, dir.into());
+                    self.ui.call("history", &json!({"id": null, "cwd": dir, "source": src, "messages": [{"role": "user", "parts": [{"type": "text", "text": text}]}]}));
+                    self.send(text.into(), vec![]);
                 }
             }
-            Cmd::Open { id } => {
-                self.stop();
-                self.allowed.clear();
-                let file = self.root.as_deref().and_then(|r| history::find(r, &id));
-                let Some(file) = file else { return };
-                let mut item = history::summarize(&file);
-                if let (Some(it), Some(t)) = (&mut item, self.prefs.titles.get(&id)) {
-                    it.title = t.clone();
-                }
-                let msgs = history::load(&file);
-                let start = msgs.len().saturating_sub(PAGE);
-                let page = msgs[start..].to_vec();
-                self.cur = Cur {
-                    id: Some(id.clone()),
-                    msgs,
-                    cwd: item
-                        .as_ref()
-                        .map(|it| PathBuf::from(&it.cwd))
-                        .unwrap_or_default(),
-                    run: None,
-                    round: 0,
-                };
-                self.ui.call(
-                    "history",
-                    &json!({"id": id, "item": item, "start": start, "messages": page}),
-                );
-            }
+            Cmd::Open { id } => self.open(&id),
             Cmd::Older { before } => {
                 let end = before.min(self.cur.msgs.len());
                 let start = end.saturating_sub(PAGE);
                 let page = self.cur.msgs[start..end].to_vec();
+                let key = self
+                    .cur
+                    .id
+                    .as_ref()
+                    .map(|i| format!("{}/{i}", self.cur.source));
                 self.ui.call(
                     "older",
-                    &json!({"id": self.cur.id, "start": start, "messages": page}),
+                    &json!({"id": key, "start": start, "messages": page}),
                 );
             }
             Cmd::Pin { id, on } => {
@@ -341,6 +888,11 @@ impl Chat {
             }
             Cmd::Retitle { id, title } => {
                 let t: String = title.trim().chars().take(120).collect();
+                let (sid, raw) = split_key(&id);
+                if self.cur.source == sid && self.cur.id.as_deref() == Some(raw) {
+                    self.cur.title = t.clone();
+                    self.save_log();
+                }
                 if t.is_empty() {
                     self.prefs.titles.remove(&id);
                 } else {
@@ -350,45 +902,60 @@ impl Chat {
                 self.sessions();
             }
             Cmd::Delete { id } => {
-                if let Some(f) = self.root.as_deref().and_then(|r| history::find(r, &id)) {
-                    if self.cur.id.as_deref() == Some(id.as_str()) {
-                        self.stop();
-                        self.cur.id = None;
-                        self.cur.msgs.clear();
-                        self.ui.call(
-                            "history",
-                            &json!({"id": null, "cwd": self.cur.cwd, "messages": []}),
-                        );
-                    }
+                let (sid, raw) = split_key(&id);
+                let Some(src) = self.source(sid) else { return };
+                if self.cur.source == sid && self.cur.id.as_deref() == Some(raw) {
+                    self.stop();
+                    self.cur = Cur::new(sid, self.cur.cwd.clone());
+                    self.ui.call(
+                        "history",
+                        &json!({"id": null, "cwd": self.cur.cwd, "source": sid, "messages": []}),
+                    );
+                }
+                let ok = match &src.backend {
                     // 移到垃圾桶，不直接刪
-                    if let Err(e) = trash::delete(&f) {
-                        self.ui.call("toast", &json!(format!("刪不掉：{e}")));
+                    Backend::Claude(None) => self
+                        .root
+                        .as_deref()
+                        .and_then(|r| history::find(r, raw))
+                        .is_some_and(|f| trash::delete(f).is_ok()),
+                    Backend::Claude(Some(_)) => {
+                        self.ui
+                            .call("toast", &json!("遠端的對話請在那台主機上刪除"));
+                        false
                     }
+                    _ => store::remove(sid, raw),
+                };
+                if ok {
                     self.prefs.pinned.retain(|x| x != &id);
                     self.prefs.titles.remove(&id);
                     self.prefs.save();
                 }
                 self.sessions();
             }
-            Cmd::New => {
+            Cmd::New { source } => {
                 self.stop();
                 self.allowed.clear();
-                let cwd = if self.cur.cwd.is_dir() {
-                    self.cur.cwd.clone()
-                } else {
-                    dirs::home_dir().unwrap_or_default()
-                };
-                self.cur = Cur {
-                    id: None,
-                    msgs: vec![],
-                    cwd,
-                    run: None,
-                    round: 0,
-                };
-                self.ui.call(
-                    "history",
-                    &json!({"id": null, "cwd": self.cur.cwd, "messages": []}),
+                let sid = source
+                    .filter(|s| self.source(s).is_some())
+                    .unwrap_or_else(|| self.cur.source.clone());
+                let remote = matches!(
+                    self.source(&sid).map(|s| s.backend),
+                    Some(Backend::Claude(Some(_)))
                 );
+                let cwd = if sid == self.cur.source
+                    && (remote || PathBuf::from(&self.cur.cwd).is_dir())
+                {
+                    self.cur.cwd.clone()
+                } else if remote {
+                    String::new()
+                } else {
+                    home()
+                };
+                self.cur = Cur::new(&sid, cwd);
+                let name = self.source(&sid).map(|s| s.name).unwrap_or_default();
+                self.ui.call("history", &json!({"id": null, "cwd": self.cur.cwd, "source": sid, "sourceName": name, "messages": []}));
+                self.sessions();
             }
             Cmd::Opts {
                 model,
@@ -421,52 +988,21 @@ impl Chat {
                 self.ui.call("opts", &self.opts_json());
             }
             Cmd::Answer { id, choice } => {
-                if let Some(a) = self.asks.remove(&id) {
+                if let Some(p) = self.asks.remove(&id) {
                     if choice == "always" {
-                        self.allowed.insert(a.tool.clone());
-                    }
-                    a.answer(choice != "deny");
-                }
-            }
-            Cmd::Send { text, files } => {
-                if self.cur.run.is_none() {
-                    self.round += 1;
-                    let (g, tx) = (self.round, self.tx.clone());
-                    let cwd = if self.cur.cwd.is_dir() {
-                        self.cur.cwd.clone()
-                    } else {
-                        dirs::home_dir().unwrap_or_default()
-                    };
-                    let opts = self.opts();
-                    match claude::Run::start(
-                        &cwd,
-                        self.cur.id.as_deref(),
-                        self.path.as_deref(),
-                        &opts,
-                        move |e| {
-                            let _ = tx.send(Event::Ai(g, e));
-                        },
-                    ) {
-                        Ok(r) => {
-                            self.cur.run = Some(r);
-                            self.cur.round = g;
-                        }
-                        Err(e) => {
-                            self.ui
-                                .call("ev", &json!({"kind": "done", "error": e.to_string()}));
-                            return;
+                        // 記住工具名稱：同一段對話再問就直接放行
+                        let tool = match &p {
+                            Pending::Mcp(a) => a.tool.clone(),
+                            Pending::Acp { .. } => String::new(),
+                        };
+                        if !tool.is_empty() {
+                            self.allowed.insert(tool);
                         }
                     }
-                }
-                let (text, blocks) = claude::attach(&files, &text);
-                if let Some(r) = &mut self.cur.run
-                    && let Err(e) = r.send(&text, blocks)
-                {
-                    self.cur.run = None;
-                    self.ui
-                        .call("ev", &json!({"kind": "done", "error": e.to_string()}));
+                    self.reply(p, &choice);
                 }
             }
+            Cmd::Send { text, files } => self.send(text, files),
             Cmd::Icon { source, path } => {
                 if let Err(e) = self
                     .prefs
@@ -487,6 +1023,83 @@ impl Chat {
                 self.prefs.source(&source).collapsed = collapsed;
                 self.prefs.save();
             }
+            Cmd::Refresh => self.refresh(),
+            Cmd::AddSource {
+                kind,
+                name,
+                host,
+                jump,
+                url,
+                model,
+                key,
+                command,
+            } => {
+                let name: String = name.trim().chars().take(40).collect();
+                let err = match kind.as_str() {
+                    "ssh"
+                        if host.trim().is_empty()
+                            || host.starts_with('-')
+                            || jump.starts_with('-') =>
+                    {
+                        Some("主機不對")
+                    }
+                    "api" if !api::url_ok(&url) => {
+                        Some("網址要 https://（本機可以用 http://localhost）")
+                    }
+                    "api" if model.trim().is_empty() => Some("要填模型名稱"),
+                    "acp" if command.trim().is_empty() => Some("要填指令"),
+                    "ssh" | "api" | "acp" => None,
+                    _ => Some("不支援的種類"),
+                };
+                if let Some(e) = err {
+                    self.ui.call("toast", &json!(e));
+                    return;
+                }
+                let id = format!("{kind}-{:x}", store::now());
+                if kind == "api"
+                    && !key.is_empty()
+                    && let Err(e) = api::set_key(&id, key.trim())
+                {
+                    self.ui
+                        .call("toast", &json!(format!("金鑰存不進鑰匙圈：{e}")));
+                    return;
+                }
+                let default_name = match kind.as_str() {
+                    "ssh" => format!("{} · Claude Code", host.trim()),
+                    "api" => model.trim().to_owned(),
+                    _ => command.trim().to_owned(),
+                };
+                self.prefs.added.push(prefs::Added {
+                    id,
+                    kind,
+                    name: if name.is_empty() { default_name } else { name },
+                    host: host.trim().into(),
+                    jump: jump.trim().into(),
+                    url: url.trim().into(),
+                    model: model.trim().into(),
+                    command: command.trim().into(),
+                });
+                self.prefs.save();
+                self.refresh();
+                self.sessions();
+            }
+            Cmd::RemoveSource { source } => {
+                if let Some(a) = self.prefs.added.iter().find(|a| a.id == source) {
+                    if a.kind == "api" {
+                        let _ = api::set_key(&a.id, "");
+                    }
+                    self.prefs.added.retain(|a| a.id != source);
+                    self.prefs.sources.remove(&source);
+                    self.prefs.save();
+                    self.lists.remove(&source);
+                    if self.cur.source == source {
+                        self.stop();
+                        self.cur = Cur::new("local-claude", home());
+                        self.ui.call("history", &json!({"id": null, "cwd": self.cur.cwd, "source": "local-claude", "messages": []}));
+                    }
+                    self.sessions();
+                }
+            }
             Cmd::Stop => {
                 self.stop();
                 self.ui
@@ -505,29 +1118,25 @@ pub fn run() {
             return;
         }
     };
+    let gate = {
+        let t = tx.clone();
+        approve::Gate::open(move |a| {
+            let _ = t.send(Event::Ask(a));
+        })
+        .ok()
+    };
     let mut chat = Chat {
-        tx: tx.clone(),
+        tx,
         ui,
         root: history::root(),
         path: claude::login_path(),
         prefs: prefs::Prefs::load(),
-        gate: {
-            let t = tx.clone();
-            approve::Gate::open(move |a| {
-                let _ = t.send(Event::Ask(a));
-            })
-            .ok()
-        },
-        asks: Default::default(),
+        gate,
+        asks: BTreeMap::new(),
         ask_id: 0,
-        allowed: Default::default(),
-        cur: Cur {
-            id: None,
-            msgs: vec![],
-            cwd: dirs::home_dir().unwrap_or_default(),
-            run: None,
-            round: 0,
-        },
+        allowed: BTreeSet::new(),
+        lists: HashMap::new(),
+        cur: Cur::new("local-claude", home()),
         round: 0,
     };
     for e in rx {
