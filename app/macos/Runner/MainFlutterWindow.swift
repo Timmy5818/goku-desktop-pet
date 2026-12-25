@@ -2,6 +2,7 @@ import Cocoa
 import FlutterMacOS
 import UniformTypeIdentifiers
 import AVFoundation
+import Speech
 
 /// 設定視窗：標題列藏起來，紅黃綠按鈕移進浮起的側欄裡（跟 macOS 26 的系統設定一樣）。
 /// 畫面要的大小、標題、拉動都由 Dart 透過 goku/win 呼叫。
@@ -219,6 +220,7 @@ class NativeSwitchView: NSView {
 final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDelegate {
   private weak var window: NSWindow?
   private let side = ChatSidebar()
+  private lazy var dictation = Dictation { [weak self] m in self?.ch.invokeMethod("dictation", arguments: m) }
   private weak var sideItem: NSSplitViewItem?
   private var ch: FlutterMethodChannel!
   private weak var flutterView: NSView?
@@ -263,7 +265,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
         NSApp.activate(ignoringOtherApps: true)
         self?.window?.makeKeyAndOrderFront(nil)
       } else if call.method == "dictate" {
-        NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
+        self?.dictation.toggle()
       }
       result(nil)
     }
@@ -1125,5 +1127,79 @@ extension Bundle {
   @objc func kintoun_object(forInfoDictionaryKey key: String) -> Any? {
     if key == "FLTEnableImpeller" { return NSNumber(value: ImpellerSwitch.want) }
     return kintoun_object(forInfoDictionaryKey: key) // 交換過了，這裡其實是呼叫原本的
+  }
+}
+
+
+/// 語音輸入：用系統的語音辨識（不用打開「聽寫」）。邊說邊把文字傳給 Dart，再按一次停止。
+final class Dictation {
+  private let send: ([String: Any]) -> Void
+  private let engine = AVAudioEngine()
+  private var request: SFSpeechAudioBufferRecognitionRequest?
+  private var task: SFSpeechRecognitionTask?
+  private var on = false
+
+  init(send: @escaping ([String: Any]) -> Void) { self.send = send }
+
+  func toggle() { on ? stop() : start() }
+
+  private func fail(_ msg: String) {
+    stop()
+    send(["error": msg])
+  }
+
+  private func start() {
+    SFSpeechRecognizer.requestAuthorization { st in
+      DispatchQueue.main.async {
+        guard st == .authorized else {
+          return self.fail("沒有語音辨識的權限：到「系統設定 → 隱私權與安全性 → 語音辨識」打開筋斗雲")
+        }
+        AVCaptureDevice.requestAccess(for: .audio) { ok in
+          DispatchQueue.main.async { ok ? self.begin() : self.fail("沒有麥克風的權限：到「系統設定 → 隱私權與安全性 → 麥克風」打開筋斗雲") }
+        }
+      }
+    }
+  }
+
+  private func begin() {
+    let pref = Locale.preferredLanguages.first ?? "zh-TW"
+    let rec = SFSpeechRecognizer(locale: Locale(identifier: pref)) ?? SFSpeechRecognizer(locale: Locale(identifier: "zh-TW"))
+    guard let rec = rec, rec.isAvailable else { return fail("現在不能用語音辨識（可能沒有網路）") }
+    let req = SFSpeechAudioBufferRecognitionRequest()
+    req.shouldReportPartialResults = true
+    if rec.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+    request = req
+    let input = engine.inputNode
+    let fmt = input.outputFormat(forBus: 0)
+    guard fmt.channelCount > 0 else { return fail("找不到麥克風") }
+    input.removeTap(onBus: 0)
+    input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { [weak req] buf, _ in req?.append(buf) }
+    engine.prepare()
+    do { try engine.start() } catch { return fail("麥克風打不開：\(error.localizedDescription)") }
+    on = true
+    send(["on": true])
+    task = rec.recognitionTask(with: req) { [weak self] r, err in
+      DispatchQueue.main.async {
+        guard let self = self else { return }
+        if let r = r {
+          self.send(["text": r.bestTranscription.formattedString, "final": r.isFinal])
+          if r.isFinal { self.stop() }
+        } else if err != nil, self.on {
+          self.stop()
+        }
+      }
+    }
+  }
+
+  func stop() {
+    guard on || task != nil else { return }
+    on = false
+    engine.stop()
+    engine.inputNode.removeTap(onBus: 0)
+    request?.endAudio()
+    task?.finish()
+    request = nil
+    task = nil
+    send(["on": false])
   }
 }

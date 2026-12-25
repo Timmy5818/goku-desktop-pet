@@ -32,5 +32,9 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>用麥克風把你說的話打成文字，送給 AI。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>把你說的話轉成文字，送給 AI。</string>
 </dict>
 </plist>

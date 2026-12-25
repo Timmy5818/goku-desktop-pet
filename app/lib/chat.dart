@@ -241,6 +241,10 @@ class ChatModel extends ChangeNotifier {
   bool picking = false;
   /// 輸入框放大（像 Gemini 那樣，長文好編輯）
   bool bigInput = false;
+  /// 語音輸入中；開始時輸入框原本的字
+  bool listening = false;
+  /// 辨識出來的字（邊說邊更新）
+  final heard = ValueNotifier<String?>(null);
   List<Msg> found = [];
   DateTime? turnStart;
   int? turnMs;
@@ -391,6 +395,17 @@ void startChat() {
         if (chat.id != null) Bridge.send({'cmd': 'delete', 'id': chat.id});
       case 'regen':
         regenerate();
+      case 'dictation':
+        final m = a as Map;
+        if (m['error'] != null) {
+          chat.listening = false;
+          chat.toast.value = '${m['error']}';
+        } else if (m['on'] != null) {
+          chat.listening = m['on'] == true;
+        } else if (m['text'] != null) {
+          chat.heard.value = '${m['text']}';
+        }
+        chat.notify();
       case 'window':
         Bridge.send({'cmd': 'window', 'id': a});
       case 'find':
@@ -804,7 +819,19 @@ class _PaneState extends State<_Pane> {
       if (f != far) setState(() => far = f);
     });
     chat.draft.addListener(_fill);
+    chat.heard.addListener(_heard);
     chat.toast.addListener(_toast);
+  }
+
+  /// 開始說話時輸入框原本的字；辨識結果接在後面
+  String _spokenBase = '';
+
+  void _heard() {
+    final t = chat.heard.value;
+    if (t == null) return;
+    final sep = _spokenBase.isEmpty || _spokenBase.endsWith(' ') || _spokenBase.endsWith('\n') ? '' : ' ';
+    input.text = '$_spokenBase$sep$t';
+    input.selection = TextSelection.collapsed(offset: input.text.length);
   }
 
   void _fill() {
@@ -1706,23 +1733,29 @@ class _PaneState extends State<_Pane> {
               listenable: input,
               builder: (context, _) {
                 // 同一顆按鈕換圖示，系統的玻璃按鈕不用重建
-                final (sym, ic, tip, blue) = chat.busy
-                    ? ('stop.fill', Icons.stop_rounded, '停止', false)
-                    : (input.text.trim().isNotEmpty || chat.files.isNotEmpty)
-                        ? ('arrow.up', Icons.arrow_upward, '送出', true)
-                        : ('mic', Icons.mic_none, '語音輸入（系統聽寫）', false);
+                final (sym, ic, tip, blue) = chat.listening
+                    ? ('stop.fill', Icons.stop_rounded, '停止語音輸入', true)
+                    : chat.busy
+                        ? ('stop.fill', Icons.stop_rounded, '停止', false)
+                        : (input.text.trim().isNotEmpty || chat.files.isNotEmpty)
+                            ? ('arrow.up', Icons.arrow_upward, '送出', true)
+                            : ('mic', Icons.mic_none, '語音輸入', false);
                 return GlassBtn(
                   symbol: sym,
                   icon: ic,
                   tip: tip,
                   blue: blue,
                   onTap: (_) {
-                    if (chat.busy) {
+                    if (chat.listening) {
+                      _call('dictate'); // 再按一次停止
+                    } else if (chat.busy) {
                       Bridge.send({'cmd': 'stop'});
                     } else if (input.text.trim().isNotEmpty || chat.files.isNotEmpty) {
                       _submit();
                     } else {
                       focus.requestFocus();
+                      _spokenBase = input.text;
+                      chat.heard.value = null;
                       _call('dictate');
                     }
                   },
