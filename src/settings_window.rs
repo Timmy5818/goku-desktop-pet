@@ -178,6 +178,7 @@ impl Ui {
     fn open(tx: mpsc::Sender<Event>) -> std::io::Result<Self> {
         let exe = ui_exe().ok_or_else(|| std::io::Error::other("找不到設定畫面的程式"))?;
         let mut child = Command::new(exe)
+            .envs(crate::config::Config::load().0.glass_env())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(if cfg!(debug_assertions) {

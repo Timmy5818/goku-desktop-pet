@@ -163,6 +163,23 @@ pub struct Config {
     pub click_chat: bool,
     /// 全域快捷鍵 ⌥Space／Alt+Space 打開聊天
     pub hotkey: bool,
+    /// 玻璃效果："full"＝完整 Liquid Glass（會折射，改用 Impeller 畫，較吃記憶體）；"lite"＝霧面玻璃（省記憶體）
+    pub glass: String,
+}
+
+impl Config {
+    /// 開畫面程式時要帶的環境變數：玻璃效果與畫圖引擎
+    pub fn glass_env(&self) -> Vec<(&'static str, &'static str)> {
+        let full = self.glass != "lite";
+        let mut v = vec![("KINTOUN_GLASS", if full { "full" } else { "lite" })];
+        if full {
+            // Windows 的 runner 看 GOKU_RENDER；macOS 的引擎看 FLUTTER_ENGINE_SWITCHES
+            v.push(("GOKU_RENDER", "impeller"));
+            v.push(("FLUTTER_ENGINE_SWITCHES", "1"));
+            v.push(("FLUTTER_ENGINE_SWITCH_1", "enable-impeller=true"));
+        }
+        v
+    }
 }
 
 pub const GOKU: &str = "goku";
@@ -252,6 +269,7 @@ impl Default for Config {
             pet: true,
             click_chat: false,
             hotkey: true,
+            glass: "full".into(),
         }
     }
 }

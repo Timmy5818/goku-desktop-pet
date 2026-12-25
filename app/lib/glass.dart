@@ -1,11 +1,21 @@
 // Liquid Glass 共用元件（liquid_glass_easy）。設定視窗和聊天視窗都用這裡的，Windows 和 macOS 一樣。
 // macOS 用 Skia（省記憶體），Skia 上不做折射，改用「輕量玻璃」：霧面、淡色、一圈亮邊，不用多抓一次畫面。
+import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 
 /// main() 一開始呼叫
+/// 預設是完整的 Liquid Glass（會折射）；設定裡選「霧面玻璃」時 KINTOUN_GLASS=lite，兩個引擎都改畫輕量玻璃。
+/// 完整模式下如果還是 Skia（例如顯示卡不支援 Impeller），套件會自己退成霧面玻璃。
+bool get glassLite => Platform.environment['KINTOUN_GLASS'] == 'lite';
+
 void initGlass() {
-  LiquidGlassEngine.liteGlassOnSkia = true;
+  LiquidGlassEngine.liteGlassOnSkia = true; // Skia 不能直接折射，一律輕量玻璃
+  LiquidGlassEngine.liteGlassOnImpeller = glassLite;
+  if (Platform.environment['KINTOUN_DEBUG_RENDER'] != null) {
+    stderr.writeln('render: ${ui.ImageFilter.isShaderFilterSupported ? 'impeller' : 'skia'} glass: ${glassLite ? 'lite' : 'full'}');
+  }
 }
 
 /// 玻璃的樣式：圓角、底色（淺色模式偏白、深色模式偏透明）

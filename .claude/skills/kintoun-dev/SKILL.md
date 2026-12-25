@@ -63,7 +63,9 @@ description: 開發、修改、測試、打包或發布「筋斗雲」時使用�
 - 解除安裝前要先 `--remove-hooks`，不然 Claude Code 之後會一直找不到程式。
 
 **設定視窗（Flutter）**
-- macOS 一定要用 **Skia**（`Info.plist` 的 `FLTEnableImpeller` = false）。新的 Impeller 在 Intel 內顯上要多用約 140 MB。
+- 畫圖引擎看設定 `glass`（預設 `"full"`）：完整 Liquid Glass 用 **Impeller**（會折射），`"lite"` 用 **Skia**（霧面玻璃，省記憶體；聊天視窗剛打開約 52 MB，Impeller 約 121 MB）。
+  - 主程式開畫面時帶 `KINTOUN_GLASS`（`Config::glass_env`）。macOS 的 release 版不吃 `FLUTTER_ENGINE_SWITCHES`，所以 `MainFlutterWindow.swift` 的 `ImpellerSwitch` 在引擎建立前把 `FLTEnableImpeller` 的讀取換成看 `KINTOUN_GLASS`；`Info.plist` 本身維持 false（沒帶環境變數時用 Skia）。Windows 的 runner 看 `GOKU_RENDER=impeller`。
+  - 玻璃元件都在 `app/lib/glass.dart`（liquid_glass_easy）；Skia 上一律輕量玻璃。
 - Flutter 3.50 起 Material 元件搬到 `material_ui` 套件，`import 'package:material_ui/material_ui.dart'`，不要用 `flutter/material.dart`。
 - 頁面用 `const` 建構會**不重畫**（設定變了畫面沒反應）。會讀 `model` 的元件不要加 `const`。
 - 視窗被其他視窗完全蓋住時，系統會暫停重畫；自動截圖裡用 `scheduleForcedFrame()` 強迫重畫。

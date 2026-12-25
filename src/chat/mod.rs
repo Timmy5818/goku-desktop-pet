@@ -155,6 +155,7 @@ impl Ui {
             .ok_or_else(|| std::io::Error::other("找不到畫面程式"))?;
         let mut child = Command::new(exe)
             .env("KINTOUN_UI", "chat")
+            .envs(crate::config::Config::load().0.glass_env())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(if cfg!(debug_assertions) {
