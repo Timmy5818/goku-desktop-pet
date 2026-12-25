@@ -136,6 +136,8 @@ pub fn load(file: &Path) -> Vec<Value> {
 /// 同上，但內容是現成的幾行
 pub fn load_lines(lines: impl Iterator<Item = String>) -> Vec<Value> {
     let mut out: Vec<Value> = vec![];
+    // 狀態列用：最後一次的上下文用量、模型、最後一輪花的時間
+    let (mut used, mut model, mut asked, mut last) = (None::<u64>, String::new(), None::<i64>, None::<i64>);
     for line in lines {
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
             continue;
@@ -143,7 +145,18 @@ pub fn load_lines(lines: impl Iterator<Item = String>) -> Vec<Value> {
         if v["isSidechain"] == true {
             continue;
         }
+        let ts = v["timestamp"].as_str().and_then(ms);
+        if ts.is_some() {
+            last = ts;
+        }
+        if let Some(n) = usage(&v["message"]) {
+            used = Some(n);
+        }
+        if let Some(m) = v["message"]["model"].as_str().filter(|m| m.starts_with("claude")) {
+            model = m.into();
+        }
         if let Some(t) = user_text(&v) {
+            asked = ts.or(asked);
             out.push(json!({"role": "user", "parts": [{"type": "text", "text": t}]}));
             continue;
         }
@@ -187,7 +200,38 @@ pub fn load_lines(lines: impl Iterator<Item = String>) -> Vec<Value> {
             }
         }
     }
+    if let Some(m) = out.iter_mut().rev().find(|m| m["role"] == "assistant") {
+        m["stat"] = json!({
+            "used": used,
+            "model": model,
+            "turnMs": asked.zip(last).map(|(a, b)| (b - a).max(0)),
+        });
+    }
     out
+}
+
+/// 一則 AI 訊息用掉的上下文：輸入＋快取讀取＋快取寫入
+pub fn usage(msg: &Value) -> Option<u64> {
+    let u = msg.get("usage")?;
+    let n = |k: &str| u[k].as_u64().unwrap_or(0);
+    u.get("input_tokens")?;
+    Some(n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens"))
+}
+
+/// "2026-12-25T10:00:00.123Z" → 毫秒（只比較先後，用不到時區）
+fn ms(t: &str) -> Option<i64> {
+    let (d, rest) = t.split_once('T')?;
+    let p: Vec<i64> = d.split('-').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+    let rest = rest.trim_end_matches('Z');
+    let (hms, frac) = rest.split_once('.').unwrap_or((rest, "0"));
+    let q: Vec<i64> = hms.split(':').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+    if p.len() != 3 || q.len() != 3 {
+        return None;
+    }
+    let f: i64 = format!("{:0<3}", &frac[..frac.len().min(3)]).parse().ok()?;
+    // 用簡單的日數換算，只要同一段對話內先後正確就好
+    let days = p[0] * 372 + p[1] * 31 + p[2];
+    Some(((days * 24 + q[0]) * 60 + q[1]) * 60_000 + q[2] * 1000 + f)
 }
 
 #[cfg(test)]

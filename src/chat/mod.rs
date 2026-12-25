@@ -321,7 +321,7 @@ impl Chat {
         let mut v = vec![Source {
             id: "local-claude".into(),
             name: "本機 · Claude Code".into(),
-            symbol: "terminal",
+            symbol: "logo:claude",
             backend: Backend::Claude(None),
             removable: false,
         }];
@@ -330,7 +330,7 @@ impl Chat {
             v.push(Source {
                 id: "local-agy".into(),
                 name: "本機 · Antigravity".into(),
-                symbol: "atom",
+                symbol: "logo:antigravity",
                 backend: Backend::Acp("agy acp".into()),
                 removable: false,
             });
@@ -339,7 +339,7 @@ impl Chat {
             v.push(Source {
                 id: "local-copilot".into(),
                 name: "本機 · Copilot".into(),
-                symbol: "airplane",
+                symbol: "logo:copilot",
                 backend: Backend::Acp("copilot --acp --stdio".into()),
                 removable: false,
             });
@@ -358,8 +358,10 @@ impl Chat {
                 _ => continue,
             };
             let symbol = match a.kind.as_str() {
-                "ssh" => "server.rack",
+                "ssh" => "logo:claude",
                 "api" => "globe",
+                _ if a.command.contains("agy") => "logo:antigravity",
+                _ if a.command.contains("copilot") => "logo:copilot",
                 _ => "cpu",
             };
             v.push(Source {

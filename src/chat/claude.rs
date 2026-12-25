@@ -32,6 +32,8 @@ pub enum Ev {
         ok: bool,
         output: String,
     },
+    /// 上下文用量（token）
+    Usage(u64),
     /// 這一輪結束
     Done { cost: f64, error: Option<String> },
     /// 程式結束了（被停止、出錯、或輸入關了）
@@ -61,6 +63,7 @@ impl Ev {
             Ev::ToolResult { id, ok, output } => {
                 json!({"kind": "toolResult", "id": id, "ok": ok, "output": output})
             }
+            Ev::Usage(n) => json!({"kind": "usage", "used": n}),
             Ev::Done { cost, error } => json!({"kind": "done", "cost": cost, "error": error}),
             Ev::Exited => json!({"kind": "exited"}),
             Ev::AcpAsk { tool, input, .. } => json!({"kind": "ask", "tool": tool, "input": input}),
@@ -126,6 +129,7 @@ pub fn parse(v: &Value) -> Vec<Ev> {
                 name: b["name"].as_str().unwrap_or("").into(),
                 input: b["input"].clone(),
             })
+            .chain(super::history::usage(&v["message"]).map(Ev::Usage))
             .collect(),
         "user" if v["parent_tool_use_id"].is_null() => content()
             .iter()

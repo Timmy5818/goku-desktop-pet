@@ -224,6 +224,12 @@ class ChatModel extends ChangeNotifier {
   /// 斜線指令清單、實際用的模型（AI 啟動後才知道）
   List<String> commands = [];
   String realModel = '';
+  /// 狀態列：上下文用量、這一輪開始時間／花的時間、Git 分支
+  int? used;
+  DateTime? turnStart;
+  int? turnMs;
+  String branch = '';
+  Timer? ticker;
   /// 正在朗讀的訊息
   Msg? speaking;
   /// Flutter 畫的側欄（Windows）
@@ -397,6 +403,13 @@ void startChat() {
     chat.msgs
       ..clear()
       ..addAll((a['messages'] as List).cast<Map>().map(_msg));
+    final stat = (a['messages'] as List).cast<Map>().lastWhere((m) => m['stat'] != null, orElse: () => {})['stat'] as Map?;
+    chat.used = stat?['used'] as int?;
+    chat.turnMs = stat?['turnMs'] as int?;
+    final sm = '${stat?['model'] ?? ''}';
+    if (sm.isNotEmpty && chat.realModel.isEmpty) chat.realModel = sm;
+    _stopTicker();
+    _readBranch();
     chat.notify();
     _pushSidebar();
     _pushTitle();
@@ -510,6 +523,8 @@ void _onEv(Map e) {
           }
         }
       }
+    case 'usage':
+      chat.used = e['used'] as int?;
     case 'init':
       final c = (e['commands'] as List? ?? []).cast<String>();
       if (c.isNotEmpty) chat.commands = c;
@@ -518,10 +533,12 @@ void _onEv(Map e) {
       _assistant().parts.add(Part.ask(e['id'] as int, '${e['tool']}', e['input']));
     case 'done':
       chat.busy = false;
+      _stopTicker();
       _expireAsks();
       if (e['error'] != null) _assistant().parts.add(Part.text('⚠️ ${e['error']}'));
     case 'exited':
       chat.busy = false;
+      _stopTicker();
       _expireAsks();
   }
   chat.notify();
@@ -581,9 +598,76 @@ void send(String text) {
   final shown = files.isEmpty ? t : '$t\n\n${files.map((f) => '📎 ${_base(f)}').join('\n')}'.trim();
   chat.msgs.add(Msg('user', [Part.text(shown)]));
   chat.busy = true;
+  _startTicker();
   chat.notify();
   if (!wasOpen) _pushTitle();
   Bridge.send({'cmd': 'send', 'text': t.isEmpty ? '請看附件' : t, 'files': files});
+}
+
+/// 這一輪的計時：送出時開始，每秒更新狀態列，結束時定格
+void _startTicker() {
+  chat.turnStart = DateTime.now();
+  chat.turnMs = 0;
+  chat.ticker?.cancel();
+  chat.ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+    chat.turnMs = DateTime.now().difference(chat.turnStart!).inMilliseconds;
+    chat.notify();
+  });
+}
+
+void _stopTicker() {
+  if (chat.ticker != null && chat.turnStart != null) {
+    chat.turnMs = DateTime.now().difference(chat.turnStart!).inMilliseconds;
+  }
+  chat.ticker?.cancel();
+  chat.ticker = null;
+}
+
+/// 本機資料夾才讀得到 Git 分支（SSH 的在遠端，先不顯示）
+Future<void> _readBranch() async {
+  chat.branch = '';
+  final dir = chat.cwd;
+  if (dir.isEmpty || !Directory(dir).existsSync()) return;
+  try {
+    final r = await Process.run('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD']);
+    if (r.exitCode == 0 && chat.cwd == dir) {
+      chat.branch = '${r.stdout}'.trim();
+      chat.notify();
+    }
+  } catch (_) {}
+}
+
+String _dur(int? ms) {
+  if (ms == null) return '—';
+  final s = ms ~/ 1000, h = s ~/ 3600, m = (s % 3600) ~/ 60, ss = s % 60;
+  if (h > 0) return '${h}h${'$m'.padLeft(2, '0')}m';
+  if (m > 0) return '${m}m${'$ss'.padLeft(2, '0')}s';
+  return '${ss}s';
+}
+
+/// claude-opus-5-5[1m] → Opus 5.5 (1M)
+String _pretty(String id) {
+  final m = RegExp(r'claude-([a-z]+)-(\d+)-(\d+)').firstMatch(id);
+  if (m == null) return id;
+  final big = id.toLowerCase().contains('[1m]') ? ' (1M)' : '';
+  return '${m.group(1)![0].toUpperCase()}${m.group(1)!.substring(1)} ${m.group(2)}.${m.group(3)}$big';
+}
+
+bool get _claudeSrc => chat.source == 'local-claude' || chat.source.startsWith('ssh-');
+
+/// 狀態列的各段：上下文／分支／本輪／資料夾／模型
+List<String> _statusSegs() {
+  final model = chat.model ?? (chat.realModel.isNotEmpty ? chat.realModel : '');
+  final segs = <String>[];
+  if (_claudeSrc) {
+    final limit = model.toLowerCase().contains('1m') ? 1000000 : 200000;
+    segs.add(chat.used == null ? '上下文 —' : '上下文 已用${(chat.used! * 100 / limit).round().clamp(0, 100)}%');
+  }
+  if (chat.branch.isNotEmpty) segs.add('分支 ${chat.branch}');
+  segs.add('本輪 ${_dur(chat.turnMs)}');
+  if (chat.cwd.isNotEmpty) segs.add('資料夾 ${_base(chat.cwd)}');
+  if (model.isNotEmpty) segs.add('模型 ${_pretty(model)}');
+  return segs;
 }
 
 /// 重新產生：把最後一句再問一次
@@ -1171,12 +1255,6 @@ class _PaneState extends State<_Pane> {
 
   bool get _isClaude => chat.source == 'local-claude' || chat.source.startsWith('ssh-');
 
-  /// claude-opus-5-5 → Opus 5.5
-  String _pretty(String id) {
-    final m = RegExp(r'claude-([a-z]+)-(\d+)-(\d+)').firstMatch(id);
-    if (m == null) return id;
-    return '${m.group(1)![0].toUpperCase()}${m.group(1)!.substring(1)} ${m.group(2)}.${m.group(3)}';
-  }
 
   String _label(List<(String, String?)> list, String? v, String fallback) =>
       list.firstWhere((e) => e.$2 == v, orElse: () => (v ?? fallback, v)).$1;
@@ -1332,6 +1410,16 @@ class _PaneState extends State<_Pane> {
             ),
           ]),
           const SizedBox(height: 6),
+          if (chat.opened)
+            Padding(
+              padding: const EdgeInsets.only(left: 8, right: 56, bottom: 2),
+              child: Row(children: [
+                Expanded(
+                  child: Text(_statusSegs().join('  │  '),
+                      style: _s(12, c: _C.dim), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ]),
+            ),
           Row(children: [
             const SizedBox(width: 8),
             Expanded(child: Text('AI 可能會出錯，重要的內容請自己再確認。', style: _s(11, c: _C.faint), overflow: TextOverflow.ellipsis)),
@@ -1615,7 +1703,13 @@ class _SideState extends State<_Side> {
     if (img is String && File(img).existsSync()) {
       return ClipRRect(borderRadius: BorderRadius.circular(3), child: Image.file(File(img), width: 14, height: 14, fit: BoxFit.cover));
     }
-    return Icon(_symbols[src['symbol']] ?? Icons.chat_bubble_outline, size: 14, color: _C.dim);
+    final sym = '${src['symbol']}';
+    if (sym.startsWith('logo:')) {
+      final name = sym.substring(5);
+      // Copilot 的官方圖示是單色，跟著文字顏色
+      return Image.asset('assets/ai/$name.png', width: 16, height: 16, color: name == 'copilot' ? _C.ink : null);
+    }
+    return Icon(_symbols[sym] ?? Icons.chat_bubble_outline, size: 16, color: _C.dim);
   }
 
   Future<void> _sourceMenu(Map src, Offset at) async {

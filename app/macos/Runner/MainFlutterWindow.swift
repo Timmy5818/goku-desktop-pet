@@ -656,7 +656,7 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
 
   func outlineView(_ o: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
     switch (item as? SideNode)?.kind {
-    case .source: return 30
+    case .source: return 34
     case .group: return 22
     default: return 52
     }
@@ -674,6 +674,28 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
   func outlineViewSelectionDidChange(_ notification: Notification) {
     guard !quiet, let n = outline.item(atRow: outline.selectedRow) as? SideNode, n.kind == .session else { return }
     send?("select", n.key)
+  }
+
+  /// 內建的 AI 圖示（放在 Flutter 的 assets/ai/）。Copilot 官方是單色，跟著文字顏色。
+  static func logo(_ name: String) -> NSImage? {
+    guard let fw = Bundle.main.privateFrameworksPath,
+          let img = NSImage(contentsOfFile: "\(fw)/App.framework/Resources/flutter_assets/assets/ai/\(name).png")
+    else { return nil }
+    img.isTemplate = name == "copilot"
+    return img
+  }
+
+  /// 分段標題右邊系統的「隱藏／顯示」字太小，調大一點
+  func outlineView(_ o: NSOutlineView, didAdd rowView: NSTableRowView, forRow row: Int) {
+    func walk(_ v: NSView) {
+      for s in v.subviews {
+        if let b = s as? NSButton, b.identifier == NSOutlineView.showHideButtonIdentifier {
+          b.font = .systemFont(ofSize: 12, weight: .medium)
+        }
+        walk(s)
+      }
+    }
+    walk(rowView)
   }
 
   private func label(_ s: String, _ font: NSFont, _ color: NSColor = .labelColor) -> NSTextField {
@@ -696,21 +718,23 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
         icon.wantsLayer = true
         icon.layer?.cornerRadius = 3
         icon.layer?.masksToBounds = true
+      } else if n.symbol.hasPrefix("logo:"), let img = Self.logo(String(n.symbol.dropFirst(5))) {
+        icon.image = img
       } else {
         icon.image = NSImage(systemSymbolName: n.symbol, accessibilityDescription: nil)
         icon.contentTintColor = .secondaryLabelColor
       }
       icon.imageScaling = .scaleProportionallyUpOrDown
       icon.translatesAutoresizingMaskIntoConstraints = false
-      let t = label(n.title, .systemFont(ofSize: 11, weight: .semibold), .secondaryLabelColor)
+      let t = label(n.title, .systemFont(ofSize: 13, weight: .semibold), .secondaryLabelColor)
       for x in [icon, t] as [NSView] { v.addSubview(x) }
-      v.textField = t
+      // 不設成 v.textField：分段標題的字系統會強制改小
       NSLayoutConstraint.activate([
         icon.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 2),
         icon.centerYAnchor.constraint(equalTo: v.centerYAnchor, constant: 1),
-        icon.widthAnchor.constraint(equalToConstant: 14),
-        icon.heightAnchor.constraint(equalToConstant: 14),
-        t.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
+        icon.widthAnchor.constraint(equalToConstant: 18),
+        icon.heightAnchor.constraint(equalToConstant: 18),
+        t.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
         t.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -40),
         t.centerYAnchor.constraint(equalTo: v.centerYAnchor, constant: 1),
       ])
