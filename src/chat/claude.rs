@@ -173,7 +173,14 @@ pub fn bin() -> Option<PathBuf> {
     {
         dirs.push(a.join("npm"));
     }
-    dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
+    let names: &[&str] = if cfg!(windows) {
+        &[name, "claude.cmd"]
+    } else {
+        &[name]
+    };
+    dirs.into_iter()
+        .flat_map(|d| names.iter().map(move |n| d.join(n)))
+        .find(|p| p.is_file())
 }
 
 /// 使用者平常終端機的 PATH，讓 claude 執行指令時找得到工具（macOS 從 Finder 打開時 PATH 很短）

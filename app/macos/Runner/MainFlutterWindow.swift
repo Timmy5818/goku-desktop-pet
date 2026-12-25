@@ -265,8 +265,10 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     cItem.minimumThickness = 460
     split.addSplitViewItem(cItem)
 
-    window.contentViewController = split
-    window.styleMask.insert(.fullSizeContentView)
+    // 測試 Windows 版畫面（Flutter 自己畫側欄和工具列）
+    let flutterOnly = ProcessInfo.processInfo.environment["KINTOUN_FLUTTER_SIDEBAR"] != nil
+    window.contentViewController = flutterOnly ? vc : split
+    if !flutterOnly { window.styleMask.insert(.fullSizeContentView) }
     window.titleVisibility = .hidden
     window.title = "筋斗雲"
     window.toolbarStyle = .unified
@@ -275,10 +277,10 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     tb.displayMode = .iconOnly
     tb.allowsUserCustomization = false
     if #available(macOS 13.0, *) { tb.centeredItemIdentifiers = [ID.title] }
-    window.toolbar = tb
+    if !flutterOnly { window.toolbar = tb }
     window.setContentSize(NSSize(width: 1120, height: 740))
     window.contentMinSize = NSSize(width: 760, height: 480)
-    split.splitView.setPosition(270, ofDividerAt: 0)
+    if !flutterOnly { split.splitView.setPosition(270, ofDividerAt: 0) }
     if ProcessInfo.processInfo.environment["GOKU_DARK"] != nil { NSApp.appearance = NSAppearance(named: .darkAqua) }
     window.center()
     NSApp.activate(ignoringOtherApps: true)

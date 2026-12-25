@@ -7,11 +7,167 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'bridge.dart';
 import 'ui.dart';
 
 const _native = MethodChannel('goku/chat');
+
+/// macOS 用系統的側欄、工具列；Windows（或測試時設 KINTOUN_FLUTTER_SIDEBAR）用 Flutter 自己畫
+bool get nativeUi => Platform.isMacOS && Platform.environment['KINTOUN_FLUTTER_SIDEBAR'] == null;
+
+/// 上面被系統工具列蓋住的高度
+double get topPad => nativeUi ? 52 : 0;
+
+final navKey = GlobalKey<NavigatorState>();
+Process? _sayProc;
+
+/// 呼叫視窗那邊的功能；Windows 上沒有的，用 Flutter 或系統指令做
+Future<dynamic> _call(String m, [dynamic a]) async {
+  if (nativeUi) return _native.invokeMethod(m, a);
+  switch (m) {
+    case 'sessions':
+      chat.side = List<Map>.from(a['sources'] as List);
+      chat.notify();
+      return null;
+    case 'title':
+      chat.notify();
+      return null;
+    case 'menu':
+      return _flutterMenu((a['items'] as List).cast<String>(), Offset((a['x'] as num).toDouble(), (a['y'] as num).toDouble()), a['checked'] as int? ?? -1);
+    case 'prompt':
+      return _promptDialog('${a['title']}', '${a['value'] ?? ''}');
+  }
+  if (Platform.isMacOS) return _native.invokeMethod(m, a); // 測試模式：其他還是交給 macOS
+  switch (m) {
+    case 'pickFiles':
+      final fs = await openFiles();
+      return fs.isEmpty ? null : fs.map((f) => f.path).toList();
+    case 'focus':
+      return const MethodChannel('goku/win').invokeMethod('focus');
+    case 'open':
+      return Process.start('rundll32', ['url.dll,FileProtocolHandler', '$a']);
+    case 'speak':
+      _sayProc?.kill();
+      _sayProc = null;
+      final t = '${a['text']}';
+      if (t.isEmpty) return null;
+      // Windows 內建的語音（System.Speech）
+      final ps = 'Add-Type -AssemblyName System.Speech; \$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \$s.Speak([Console]::In.ReadToEnd())';
+      final p = await Process.start('powershell', ['-NoProfile', '-Command', ps]);
+      _sayProc = p;
+      p.stdin.write(t);
+      await p.stdin.close();
+      p.exitCode.then((_) {
+        if (_sayProc == p) {
+          _sayProc = null;
+          chat.speaking = null;
+          chat.notify();
+        }
+      });
+      return null;
+    case 'dictate':
+      chat.toast.value = '按 Win + H 開始語音輸入';
+      return null;
+  }
+  return null;
+}
+
+Future<int> _flutterMenu(List<String> items, Offset at, int checked) async {
+  final ctx = navKey.currentContext;
+  if (ctx == null) return -1;
+  final r = await showMenu<int>(
+    context: ctx,
+    position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx + 1, at.dy + 1),
+    items: [
+      for (var i = 0; i < items.length; i++)
+        if (items[i] == '-')
+          const PopupMenuDivider()
+        else
+          PopupMenuItem<int>(
+            value: i,
+            height: 32,
+            child: Row(children: [
+              SizedBox(width: 18, child: i == checked ? const Icon(Icons.check, size: 14) : null),
+              Text(items[i], style: const TextStyle(fontSize: 13)),
+            ]),
+          ),
+    ],
+  );
+  return r ?? -1;
+}
+
+Future<String?> _promptDialog(String title, String value, {String ok = '好'}) async {
+  final ctx = navKey.currentContext;
+  if (ctx == null) return null;
+  final c = TextEditingController(text: value);
+  final r = await showDialog<String>(
+    context: ctx,
+    builder: (ctx) => AlertDialog(
+      title: Text(title, style: const TextStyle(fontSize: 15)),
+      content: TextField(controller: c, autofocus: true, onSubmitted: (v) => Navigator.pop(ctx, v)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+        TextButton(onPressed: () => Navigator.pop(ctx, c.text), child: Text(ok)),
+      ],
+    ),
+  );
+  c.dispose();
+  return r?.trim();
+}
+
+Future<bool> _confirm(String title, String info, String ok) async {
+  final ctx = navKey.currentContext;
+  if (ctx == null) return false;
+  final r = await showDialog<bool>(
+    context: ctx,
+    builder: (ctx) => AlertDialog(
+      title: Text(title, style: const TextStyle(fontSize: 15)),
+      content: Text(info, style: const TextStyle(fontSize: 13)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ok, style: const TextStyle(color: Color(0xffff3b30)))),
+      ],
+    ),
+  );
+  return r == true;
+}
+
+/// 多欄位表單（新增來源用）
+Future<List<String>?> _form(String title, String info, List<(String, String, bool)> fields) async {
+  final ctx = navKey.currentContext;
+  if (ctx == null) return null;
+  final cs = [for (final _ in fields) TextEditingController()];
+  final r = await showDialog<bool>(
+    context: ctx,
+    builder: (ctx) => AlertDialog(
+      title: Text(title, style: const TextStyle(fontSize: 15)),
+      content: SizedBox(
+        width: 360,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(info, style: const TextStyle(fontSize: 12.5)),
+          const SizedBox(height: 10),
+          for (var i = 0; i < fields.length; i++)
+            TextField(
+              controller: cs[i],
+              obscureText: fields[i].$3,
+              decoration: InputDecoration(labelText: fields[i].$1, hintText: fields[i].$2, isDense: true),
+            ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('新增')),
+      ],
+    ),
+  );
+  final out = r == true ? cs.map((c) => c.text.trim()).toList() : null;
+  for (final c in cs) {
+    c.dispose();
+  }
+  return out;
+}
 
 // ── 資料 ──
 
@@ -68,6 +224,10 @@ class ChatModel extends ChangeNotifier {
   String realModel = '';
   /// 正在朗讀的訊息
   Msg? speaking;
+  /// Flutter 畫的側欄（Windows）
+  List<Map> side = [];
+  bool sideHidden = false;
+  final collapsed = <String>{};
   /// Git 面板
   bool gitOpen = false;
   Map git = {};
@@ -133,10 +293,10 @@ void _pushSidebar() {
       'rows': rows,
     });
   }
-  _native.invokeMethod('sessions', {'sources': out, 'sel': chat.id});
+  _call('sessions', {'sources': out, 'sel': chat.id});
 }
 
-void _pushTitle() => _native.invokeMethod('title', {'text': chat.opened ? (chat.title.isEmpty ? '新對話' : chat.title) : '', 'editable': chat.id != null});
+void _pushTitle() => _call('title', {'text': chat.opened ? (chat.title.isEmpty ? '新對話' : chat.title) : '', 'editable': chat.id != null});
 
 Msg _msg(Map m) => Msg('${m['role']}', [for (final x in m['parts'] as List) Part.from(x as Map)]);
 
@@ -166,7 +326,7 @@ void startChat() {
         if (chat.gitOpen) gitDo('status');
         chat.notify();
       case 'reveal':
-        if (chat.cwd.isNotEmpty) _native.invokeMethod('open', Uri.file(chat.cwd).toString());
+        if (chat.cwd.isNotEmpty) _call('open', Uri.file(chat.cwd).toString());
       case 'select':
         if (a != chat.id) Bridge.send({'cmd': 'open', 'id': a});
       case 'new':
@@ -252,7 +412,7 @@ void startChat() {
     chat.notify();
   });
   Bridge.on('toast', (a) => chat.toast.value = '$a');
-  Bridge.on('focus', (_) => _native.invokeMethod('focus'));
+  Bridge.on('focus', (_) => _call('focus'));
   Bridge.on('git', (a) {
     chat.gitBusy = false;
     final m = a as Map;
@@ -282,6 +442,10 @@ void startChat() {
   Bridge.on('ev', (e) => _onEv(e as Map));
   Bridge.start();
   Bridge.send({'cmd': 'ready'});
+  if (Platform.isWindows) {
+    // Windows 的視窗由 runner 建立；聊天視窗要大一點
+    const MethodChannel('goku/win').invokeMethod('setup', {'title': '筋斗雲', 'w': 1120.0, 'h': 740.0, 'minW': 760.0, 'minH': 480.0, 'zoom': 1.0});
+  }
 }
 
 void gitDo(String action, {String path = '', String arg = ''}) {
@@ -297,7 +461,7 @@ Future<void> _pickBranch(List<String> list) async {
   final i = await popMenu(items, _branchAt, checked: cur);
   if (i < 0) return;
   if (i == list.length) {
-    final name = await _native.invokeMethod('prompt', {'title': '新分支名稱', 'value': ''});
+    final name = await _call('prompt', {'title': '新分支名稱', 'value': ''});
     if (name is String && name.isNotEmpty) gitDo('newBranch', arg: name);
   } else if (i != cur) {
     gitDo('checkout', arg: list[i]);
@@ -371,11 +535,11 @@ void answer(Part x, String choice) {
 /// 朗讀：用系統的語音（再按一次停止）
 void speak(Msg m, String text) {
   if (chat.speaking == m) {
-    _native.invokeMethod('speak', {'text': ''});
+    _call('speak', {'text': ''});
     chat.speaking = null;
   } else {
     final plain = text.replaceAll(RegExp(r'```[\s\S]*?```'), '').replaceAll(RegExp(r'[*`#>]'), '');
-    _native.invokeMethod('speak', {'text': plain});
+    _call('speak', {'text': plain});
     chat.speaking = m;
   }
   chat.notify();
@@ -392,7 +556,7 @@ void setOpts({String? model, String? effort, String? mode, bool clearModel = fal
 
 /// 系統原生的彈出選單；回傳選到第幾個（沒選 = -1）
 Future<int> popMenu(List<String> items, Offset at, {int checked = -1}) async {
-  final r = await _native.invokeMethod('menu', {'items': items, 'x': at.dx, 'y': at.dy, 'checked': checked});
+  final r = await _call('menu', {'items': items, 'x': at.dx, 'y': at.dy, 'checked': checked});
   return r as int? ?? -1;
 }
 
@@ -438,7 +602,18 @@ class ChatApp extends StatelessWidget {
         hoverColor: Colors.transparent,
         textSelectionTheme: TextSelectionThemeData(selectionColor: _C.blue.withValues(alpha: .3), cursorColor: _C.blue),
       ),
-      home: Scaffold(body: ListenableBuilder(listenable: chat, builder: (context, _) => _Pane())),
+      navigatorKey: navKey,
+      home: Scaffold(
+        body: ListenableBuilder(
+          listenable: chat,
+          builder: (context, _) => nativeUi
+              ? _Pane()
+              : Row(children: [
+                  if (!chat.sideHidden) SizedBox(width: 272, child: _Side()),
+                  Expanded(child: Column(children: [_Bar(), Expanded(child: _Pane())])),
+                ]),
+        ),
+      ),
     );
   }
 }
@@ -544,7 +719,7 @@ class _PaneState extends State<_Pane> {
                 ),
               if (chat.toast.value != null)
                 Positioned(
-                  top: 60,
+                  top: 8 + topPad,
                   left: 0,
                   right: 0,
                   child: Center(
@@ -594,7 +769,7 @@ class _PaneState extends State<_Pane> {
       child: ListView.builder(
         controller: scroll,
         reverse: true,
-        padding: const EdgeInsets.fromLTRB(32, 16, 32, 64),
+        padding: EdgeInsets.fromLTRB(32, 16, 32, 12 + topPad),
         itemCount: n + extra + 1,
         itemBuilder: (context, i) {
           if (i < extra) {
@@ -843,7 +1018,7 @@ class _PaneState extends State<_Pane> {
         spans.add(TextSpan(
           text: m.group(3),
           style: TextStyle(color: _C.blue),
-          recognizer: TapGestureRecognizer()..onTap = () => _native.invokeMethod('open', url),
+          recognizer: TapGestureRecognizer()..onTap = () => _call('open', url),
         ));
       } else {
         spans.add(TextSpan(text: m.group(2), style: _m(base.fontSize! - 1.5, _C.ink).copyWith(backgroundColor: _C.bubble)));
@@ -930,7 +1105,7 @@ class _PaneState extends State<_Pane> {
   }
 
   Future<void> _pick() async {
-    final r = await _native.invokeMethod('pickFiles');
+    final r = await _call('pickFiles');
     if (r is List) {
       chat.files.addAll(r.cast<String>().where((f) => !chat.files.contains(f)));
       chat.notify();
@@ -1089,7 +1264,7 @@ class _PaneState extends State<_Pane> {
                     const SizedBox(width: 6),
                     _circle(Icons.mic_none, '語音輸入（系統聽寫）', () {
                       focus.requestFocus();
-                      _native.invokeMethod('dictate');
+                      _call('dictate');
                     }),
                   ]),
                 ]),
@@ -1203,7 +1378,7 @@ class _GitPanelState extends State<_GitPanel> {
     final staged = files.where((f) => f['x'] != ' ' && f['x'] != '?').length;
     return Container(
       decoration: BoxDecoration(color: _C.d ? const Color(0xff232325) : const Color(0xfffafafa), border: Border(left: BorderSide(color: _C.line))),
-      padding: const EdgeInsets.fromLTRB(14, 58, 14, 12),
+      padding: EdgeInsets.fromLTRB(14, 6 + topPad, 14, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Icon(Icons.account_tree_outlined, size: 16, color: _C.dim),
@@ -1340,6 +1515,323 @@ class _GitPanelState extends State<_GitPanel> {
           ]),
         ),
       ),
+    );
+  }
+}
+
+// ── Windows：Flutter 畫的側欄與工具列（macOS 用系統的）──
+
+const _symbols = {
+  'terminal': Icons.terminal,
+  'atom': Icons.blur_on,
+  'airplane': Icons.flight,
+  'server.rack': Icons.dns_outlined,
+  'globe': Icons.public,
+  'cpu': Icons.memory,
+};
+
+Future<void> _addSource(Offset at) async {
+  final i = await _flutterMenu(['新增 SSH 來源…', '新增 AI 網址…', '新增 ACP 指令…'], at, -1);
+  List<String>? v;
+  switch (i) {
+    case 0:
+      v = await _form('新增 SSH 來源', '連到 VPS 等主機，直接用那台已經裝好、登入好的 Claude Code。連線沿用你的 ~/.ssh/config（要能免密碼登入）。',
+          [('名稱', '例如：家裡 VPS', false), ('主機', 'user@host 或 ~/.ssh/config 的別名', false), ('跳板（可空白）', '例如 user@jump-host', false)]);
+      if (v != null) Bridge.send({'cmd': 'addSource', 'kind': 'ssh', 'name': v[0], 'host': v[1], 'jump': v[2]});
+    case 1:
+      v = await _form('新增 AI 網址', 'OpenAI 相容的網址（例如 Ollama、LM Studio）。金鑰存在系統的認證管理員。',
+          [('名稱', '例如：家裡的 Ollama', false), ('網址', 'https://…/v1 或 http://localhost:11434/v1', false), ('模型', '例如 llama3.1', false), ('金鑰（可空白）', '', true)]);
+      if (v != null) Bridge.send({'cmd': 'addSource', 'kind': 'api', 'name': v[0], 'url': v[1], 'model': v[2], 'key': v[3]});
+    case 2:
+      v = await _form('新增 ACP 指令', '其他支援 Agent Client Protocol 的 AI 指令。', [('名稱', '例如：Gemini CLI', false), ('指令', '例如 gemini --experimental-acp', false)]);
+      if (v != null) Bridge.send({'cmd': 'addSource', 'kind': 'acp', 'name': v[0], 'command': v[1]});
+  }
+}
+
+class _Side extends StatefulWidget {
+  const _Side();
+  @override
+  State<_Side> createState() => _SideState();
+}
+
+class _SideState extends State<_Side> {
+  final search = TextEditingController();
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  Widget _icon(Map src) {
+    final img = src['image'];
+    if (img is String && File(img).existsSync()) {
+      return ClipRRect(borderRadius: BorderRadius.circular(3), child: Image.file(File(img), width: 14, height: 14, fit: BoxFit.cover));
+    }
+    return Icon(_symbols[src['symbol']] ?? Icons.chat_bubble_outline, size: 14, color: _C.dim);
+  }
+
+  Future<void> _sourceMenu(Map src, Offset at) async {
+    final id = '${src['id']}';
+    final items = ['在這裡開新對話', if (src['remote'] == true) '重新整理', '-', '更換圖示…', '使用預設圖示', '重新命名…', if (src['removable'] == true) ...['-', '移除這個來源…']];
+    final i = await _flutterMenu(items, at, -1);
+    if (i < 0) return;
+    switch (items[i]) {
+      case '在這裡開新對話':
+        Bridge.send({'cmd': 'new', 'source': id});
+      case '重新整理':
+        Bridge.send({'cmd': 'refresh'});
+      case '更換圖示…':
+        final f = await openFile(acceptedTypeGroups: [const XTypeGroup(label: '圖片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'])]);
+        if (f != null) Bridge.send({'cmd': 'icon', 'source': id, 'path': f.path});
+      case '使用預設圖示':
+        Bridge.send({'cmd': 'icon', 'source': id, 'path': null});
+      case '重新命名…':
+        final n = await _promptDialog('重新命名', '${src['name']}');
+        if (n != null && n.isNotEmpty) Bridge.send({'cmd': 'rename', 'source': id, 'name': n});
+      case '移除這個來源…':
+        if (await _confirm('移除「${src['name']}」？', '只會從側欄移除，不會刪除那邊的對話紀錄。', '移除')) Bridge.send({'cmd': 'removeSource', 'source': id});
+    }
+  }
+
+  Future<void> _rowMenu(Map r, Offset at) async {
+    final pinned = r['pinned'] == '1';
+    final items = [pinned ? '取消釘選' : '釘選', '重新命名…', '-', '刪除…'];
+    final i = await _flutterMenu(items, at, -1);
+    final key = '${r['key']}';
+    switch (i) {
+      case 0:
+        Bridge.send({'cmd': 'pin', 'id': key, 'on': !pinned});
+      case 1:
+        final t = await _promptDialog('重新命名對話', '${r['title']}');
+        if (t != null && t.isNotEmpty) {
+          Bridge.send({'cmd': 'retitle', 'id': key, 'title': t});
+          if (key == chat.id) chat.title = t;
+        }
+      case 3:
+        if (await _confirm('刪除「${r['title']}」？', '對話紀錄會移到資源回收筒，需要時可以救回來。', '刪除')) Bridge.send({'cmd': 'delete', 'id': key});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (final src in chat.side) {
+      final id = '${src['id']}';
+      final shut = chat.collapsed.contains(id) || (src['collapsed'] == true && !chat.collapsed.contains('open:$id'));
+      rows.add(GestureDetector(
+        onTap: () {
+          if (shut) {
+            chat.collapsed.remove(id);
+            chat.collapsed.add('open:$id');
+          } else {
+            chat.collapsed.add(id);
+            chat.collapsed.remove('open:$id');
+          }
+          Bridge.send({'cmd': 'collapse', 'source': id, 'collapsed': !shut});
+          chat.notify();
+        },
+        onSecondaryTapDown: (d) => _sourceMenu(src, d.globalPosition),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 14, 10, 4),
+            child: Row(children: [
+              _icon(src),
+              const SizedBox(width: 6),
+              Expanded(child: Text('${src['name']}', style: _s(11.5, c: _C.dim, w: FontWeight.w600, h: 1.2), overflow: TextOverflow.ellipsis)),
+              Icon(shut ? Icons.chevron_right : Icons.expand_more, size: 14, color: _C.faint),
+            ]),
+          ),
+        ),
+      ));
+      if (shut) continue;
+      final q = search.text.trim().toLowerCase();
+      for (final r in (src['rows'] as List).cast<Map>()) {
+        if (r['group'] != null) {
+          rows.add(Padding(padding: const EdgeInsets.fromLTRB(12, 8, 10, 2), child: Text('${r['group']}', style: _s(11, c: _C.faint, w: FontWeight.w500, h: 1.2))));
+          continue;
+        }
+        if (q.isNotEmpty && !'${r['title']}'.toLowerCase().contains(q)) continue;
+        final sel = r['key'] == chat.id;
+        rows.add(GestureDetector(
+          onTap: () {
+            if (r['key'] != chat.id) Bridge.send({'cmd': 'open', 'id': r['key']});
+          },
+          onSecondaryTapDown: (d) => _rowMenu(r, d.globalPosition),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+              decoration: BoxDecoration(color: sel ? _C.blue : null, borderRadius: BorderRadius.circular(7)),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${r['title']}', style: _s(13, c: sel ? Colors.white : _C.ink, h: 1.3), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text('${r['date']}', style: _s(11, c: sel ? Colors.white70 : _C.dim, h: 1.3)),
+                  ]),
+                ),
+                if (r['pinned'] == '1') Icon(Icons.push_pin, size: 11, color: sel ? Colors.white70 : _C.faint),
+              ]),
+            ),
+          ),
+        ));
+      }
+    }
+    return Container(
+      decoration: BoxDecoration(color: _C.d ? const Color(0xff202022) : const Color(0xfff3f3f5), border: Border(right: BorderSide(color: _C.line))),
+      child: Column(children: [
+        SizedBox(
+          height: 44,
+          child: Row(children: [
+            const SizedBox(width: 6),
+            _barBtn(Icons.view_sidebar_outlined, '收合側欄', () {
+              chat.sideHidden = true;
+              chat.notify();
+            }),
+            const Spacer(),
+            Builder(builder: (ctx) => _barBtn(Icons.create_new_folder_outlined, '新增來源', () {
+                  final b = ctx.findRenderObject() as RenderBox;
+                  _addSource(b.localToGlobal(Offset(0, b.size.height)));
+                })),
+            _barBtn(Icons.add, '新對話', () => Bridge.send({'cmd': 'new'})),
+            const SizedBox(width: 6),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+          child: Container(
+            height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(color: _C.d ? const Color(0xff2c2c2e) : const Color(0xffe6e6e9), borderRadius: BorderRadius.circular(8)),
+            child: Row(children: [
+              Icon(Icons.search, size: 15, color: _C.dim),
+              const SizedBox(width: 6),
+              Expanded(
+                child: TextField(
+                  controller: search,
+                  onChanged: (_) => setState(() {}),
+                  style: _s(13, h: 1.2),
+                  decoration: InputDecoration(isCollapsed: true, border: InputBorder.none, hintText: '搜尋對話', hintStyle: _s(13, c: _C.faint, h: 1.2)),
+                ),
+              ),
+            ]),
+          ),
+        ),
+        Expanded(child: ListView(padding: const EdgeInsets.only(bottom: 12), children: rows)),
+      ]),
+    );
+  }
+}
+
+Widget _barBtn(IconData ic, String tip, VoidCallback onTap, {String? label}) => Tooltip(
+      message: tip,
+      child: GestureDetector(
+        onTap: onTap,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Container(
+            height: 30,
+            padding: EdgeInsets.symmetric(horizontal: label == null ? 7 : 12),
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(ic, size: 17, color: _C.ink),
+              if (label != null) ...[const SizedBox(width: 5), Text(label, style: _s(12.5, h: 1.2))],
+            ]),
+          ),
+        ),
+      ),
+    );
+
+/// 右邊上方的工具列：標題（點一下可以改）、重新產生、刪除、複製、更多
+class _Bar extends StatefulWidget {
+  const _Bar();
+  @override
+  State<_Bar> createState() => _BarState();
+}
+
+class _BarState extends State<_Bar> {
+  bool editing = false;
+  final c = TextEditingController();
+
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    final t = c.text.trim();
+    setState(() => editing = false);
+    if (t.isEmpty || t == chat.title || chat.id == null) return;
+    chat.title = t;
+    Bridge.send({'cmd': 'retitle', 'id': chat.id, 'title': t});
+    chat.notify();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = chat.opened ? (chat.title.isEmpty ? '新對話' : chat.title) : '';
+    return Container(
+      height: 44,
+      decoration: BoxDecoration(color: _C.bg, border: Border(bottom: BorderSide(color: _C.line))),
+      child: Row(children: [
+        const SizedBox(width: 6),
+        if (chat.sideHidden)
+          _barBtn(Icons.view_sidebar_outlined, '打開側欄', () {
+            chat.sideHidden = false;
+            chat.notify();
+          }),
+        Expanded(
+          child: Center(
+            child: editing
+                ? SizedBox(
+                    width: 360,
+                    child: TextField(
+                      controller: c,
+                      autofocus: true,
+                      textAlign: TextAlign.center,
+                      onSubmitted: (_) => _done(),
+                      onTapOutside: (_) => _done(),
+                      style: _s(13, w: FontWeight.w600, h: 1.2),
+                      decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none),
+                    ),
+                  )
+                : GestureDetector(
+                    onTap: chat.id == null
+                        ? null
+                        : () => setState(() {
+                              editing = true;
+                              c.text = chat.title;
+                            }),
+                    child: Text(title, style: _s(13, w: FontWeight.w600, h: 1.2), overflow: TextOverflow.ellipsis),
+                  ),
+          ),
+        ),
+        _barBtn(Icons.refresh, '重新產生', regenerate, label: '重新產生'),
+        _barBtn(Icons.delete_outline, '刪除', () async {
+          if (chat.id != null && await _confirm('刪除這段對話？', '對話紀錄會移到資源回收筒。', '刪除')) Bridge.send({'cmd': 'delete', 'id': chat.id});
+        }),
+        _barBtn(Icons.copy_outlined, '複製整段對話', () {
+          if (chat.msgs.isNotEmpty) _copy(_markdown(chat.msgs), '已複製');
+        }),
+        Builder(
+          builder: (ctx) => _barBtn(Icons.more_horiz, '更多', () async {
+            final b = ctx.findRenderObject() as RenderBox;
+            final i = await _flutterMenu(['Git 面板', '開啟資料夾'], b.localToGlobal(Offset(0, b.size.height)), -1);
+            if (i == 0) {
+              chat.gitOpen = !chat.gitOpen;
+              if (chat.gitOpen) gitDo('status');
+              chat.notify();
+            } else if (i == 1 && chat.cwd.isNotEmpty) {
+              _call('open', chat.cwd);
+            }
+          }),
+        ),
+        const SizedBox(width: 8),
+      ]),
     );
   }
 }
