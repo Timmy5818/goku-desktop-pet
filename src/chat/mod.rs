@@ -3,6 +3,7 @@
 
 mod claude;
 mod history;
+mod prefs;
 
 use crate::link;
 use serde::Deserialize;
@@ -19,10 +20,27 @@ use std::{
 #[serde(tag = "cmd", rename_all = "camelCase")]
 enum Cmd {
     Ready,
-    Open { id: String },
+    Open {
+        id: String,
+    },
     New,
-    Send { text: String },
+    Send {
+        text: String,
+    },
     Stop,
+    /// 來源換圖示（None = 改回預設）
+    Icon {
+        source: String,
+        path: Option<String>,
+    },
+    Rename {
+        source: String,
+        name: String,
+    },
+    Collapse {
+        source: String,
+        collapsed: bool,
+    },
 }
 
 enum Event {
@@ -92,14 +110,27 @@ struct Chat {
     ui: Ui,
     root: Option<PathBuf>,
     path: Option<String>,
+    prefs: prefs::Prefs,
     cur: Cur,
     round: u64,
 }
 
 impl Chat {
+    /// 側欄：依來源分組。目前只有本機 Claude Code，之後加 VPS、agy…
     fn sessions(&mut self) {
         let list = self.root.as_deref().map(history::list).unwrap_or_default();
-        self.ui.call("sessions", &json!(list));
+        let id = "local-claude";
+        let p = self.prefs.source(id).clone();
+        let src = json!({
+            "id": id,
+            "kind": "claude",
+            "name": p.name.unwrap_or_else(|| "本機 · Claude Code".into()),
+            "symbol": "terminal",
+            "image": p.icon,
+            "collapsed": p.collapsed,
+            "sessions": list,
+        });
+        self.ui.call("sessions", &json!({"sources": [src]}));
     }
 
     fn stop(&mut self) {
@@ -226,6 +257,26 @@ impl Chat {
                         .call("ev", &json!({"kind": "done", "error": e.to_string()}));
                 }
             }
+            Cmd::Icon { source, path } => {
+                if let Err(e) = self
+                    .prefs
+                    .set_icon(&source, path.as_deref().map(std::path::Path::new))
+                {
+                    self.ui.call("toast", &json!(e));
+                }
+                self.prefs.save();
+                self.sessions();
+            }
+            Cmd::Rename { source, name } => {
+                let n: String = name.trim().chars().take(40).collect();
+                self.prefs.source(&source).name = (!n.is_empty()).then_some(n);
+                self.prefs.save();
+                self.sessions();
+            }
+            Cmd::Collapse { source, collapsed } => {
+                self.prefs.source(&source).collapsed = collapsed;
+                self.prefs.save();
+            }
             Cmd::Stop => {
                 self.stop();
                 self.ui
@@ -249,6 +300,7 @@ pub fn run() {
         ui,
         root: history::root(),
         path: claude::login_path(),
+        prefs: prefs::Prefs::load(),
         cur: Cur {
             id: None,
             cwd: dirs::home_dir().unwrap_or_default(),

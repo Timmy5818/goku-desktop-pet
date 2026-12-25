@@ -40,7 +40,7 @@ class Msg {
 }
 
 class ChatModel extends ChangeNotifier {
-  List<Map> sessions = [];
+  List<Map> sources = [];
   String? id;
   String title = '';
   String cwd = '';
@@ -49,7 +49,6 @@ class ChatModel extends ChangeNotifier {
   bool busy = false;
   bool opened = false;
   final msgs = <Msg>[];
-  List<String> rowIds = []; // 側欄每一列對應的對話編號（分組標題是空字串）
 
   void notify() => notifyListeners();
 }
@@ -71,26 +70,31 @@ String _when(int ms) {
   return '${d.month}月${d.day}日';
 }
 
-/// 側欄：依資料夾分組，組的順序照最近使用
+/// 側欄：每個來源（本機 Claude Code、VPS…）一組，組裡再依資料夾分小標題
 void _pushSidebar() {
-  final groups = <String, List<Map>>{};
-  for (final s in chat.sessions) {
-    groups.putIfAbsent('${s['cwd']}', () => []).add(s);
-  }
-  final items = <Map<String, String>>[];
-  final ids = <String>[];
-  var sel = -1;
-  for (final e in groups.entries) {
-    items.add({'group': e.key == chat.home ? '家目錄' : _base(e.key)});
-    ids.add('');
-    for (final s in e.value) {
-      if (s['id'] == chat.id) sel = items.length;
-      items.add({'title': '${s['title']}', 'date': _when(s['time'] as int? ?? 0)});
-      ids.add('${s['id']}');
+  final out = <Map<String, dynamic>>[];
+  for (final src in chat.sources) {
+    final groups = <String, List<Map>>{};
+    for (final s in (src['sessions'] as List).cast<Map>()) {
+      groups.putIfAbsent('${s['cwd']}', () => []).add(s);
     }
+    final rows = <Map<String, String>>[];
+    for (final e in groups.entries) {
+      rows.add({'group': e.key == chat.home ? '家目錄' : _base(e.key)});
+      for (final s in e.value) {
+        rows.add({'key': '${s['id']}', 'title': '${s['title']}', 'date': _when(s['time'] as int? ?? 0)});
+      }
+    }
+    out.add({
+      'id': src['id'],
+      'name': src['name'],
+      'symbol': src['symbol'],
+      'image': src['image'],
+      'collapsed': src['collapsed'] == true,
+      'rows': rows,
+    });
   }
-  chat.rowIds = ids;
-  _native.invokeMethod('sessions', {'items': items, 'sel': sel});
+  _native.invokeMethod('sessions', {'sources': out, 'sel': chat.id});
 }
 
 void startChat() {
@@ -103,12 +107,16 @@ void startChat() {
   _native.setMethodCallHandler((c) async {
     switch (c.method) {
       case 'select':
-        final i = c.arguments as int;
-        if (i >= 0 && i < chat.rowIds.length && chat.rowIds[i].isNotEmpty && chat.rowIds[i] != chat.id) {
-          Bridge.send({'cmd': 'open', 'id': chat.rowIds[i]});
-        }
+        final id = c.arguments as String;
+        if (id != chat.id) Bridge.send({'cmd': 'open', 'id': id});
       case 'new':
         Bridge.send({'cmd': 'new'});
+      case 'icon':
+        Bridge.send({'cmd': 'icon', 'source': c.arguments['source'], 'path': c.arguments['path']});
+      case 'rename':
+        Bridge.send({'cmd': 'rename', 'source': c.arguments['source'], 'name': c.arguments['name']});
+      case 'collapse':
+        Bridge.send({'cmd': 'collapse', 'source': c.arguments['source'], 'collapsed': c.arguments['collapsed']});
     }
   });
   Bridge.on('init', (a) {
@@ -117,7 +125,7 @@ void startChat() {
     chat.notify();
   });
   Bridge.on('sessions', (a) {
-    chat.sessions = List<Map>.from(a as List);
+    chat.sources = List<Map>.from(a['sources'] as List);
     _pushSidebar();
   });
   Bridge.on('history', (a) {

@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import UniformTypeIdentifiers
 
 /// 設定視窗：標題列藏起來，紅黃綠按鈕移進浮起的側欄裡（跟 macOS 26 的系統設定一樣）。
 /// 畫面要的大小、標題、拉動都由 Dart 透過 goku/win 呼叫。
@@ -224,10 +225,10 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
     let vc = FlutterViewController()
     RegisterGeneratedPlugins(registry: vc)
     ch = FlutterMethodChannel(name: "goku/chat", binaryMessenger: vc.engine.binaryMessenger)
-    side.onSelect = { [weak self] i in self?.ch.invokeMethod("select", arguments: i) }
+    side.send = { [weak self] m, a in self?.ch.invokeMethod(m, arguments: a) }
     ch.setMethodCallHandler { [weak self] call, result in
       if call.method == "sessions", let a = call.arguments as? [String: Any] {
-        self?.side.set(a["items"] as? [[String: String]] ?? [], sel: a["sel"] as? Int ?? 0)
+        self?.side.set(a["sources"] as? [[String: Any]] ?? [], sel: a["sel"] as? String)
       }
       result(nil)
     }
@@ -332,11 +333,29 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
   }
 }
 
-/// 左邊側欄：搜尋框＋依專案分組的對話清單（標題兩行、日期一行）
-final class ChatSidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
-  var onSelect: ((Int) -> Void)?
-  private var items: [[String: String]] = []
-  private let table = NSTableView()
+/// 側欄的一列：來源（可折疊，有圖示）、資料夾小標題、對話
+final class SideNode: NSObject {
+  enum Kind { case source, group, session }
+  let kind: Kind
+  let key: String
+  let title: String
+  let date: String
+  let symbol: String
+  let image: String?
+  var children: [SideNode] = []
+  init(_ kind: Kind, key: String, title: String, date: String = "", symbol: String = "", image: String? = nil) {
+    self.kind = kind; self.key = key; self.title = title; self.date = date; self.symbol = symbol; self.image = image
+  }
+}
+
+/// 左邊側欄：搜尋框＋依「來源」（本機 Claude Code、VPS、agy…）折疊的對話清單。
+/// 來源可以按右鍵換圖示、改名字。
+final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
+  var send: ((String, Any?) -> Void)?
+  private var roots: [SideNode] = []
+  private var collapsed: Set<String> = []
+  private let outline = NSOutlineView()
+  private var quiet = false
 
   override func loadView() {
     let root = NSView()
@@ -346,16 +365,20 @@ final class ChatSidebar: NSViewController, NSTableViewDataSource, NSTableViewDel
     root.addSubview(search)
 
     let col = NSTableColumn(identifier: .init("c"))
-    table.addTableColumn(col)
-    table.headerView = nil
-    table.style = .sourceList
-    table.rowSizeStyle = .custom
-    table.intercellSpacing = NSSize(width: 0, height: 2)
-    table.backgroundColor = .clear
-    table.dataSource = self
-    table.delegate = self
+    outline.addTableColumn(col)
+    outline.outlineTableColumn = col
+    outline.headerView = nil
+    outline.style = .sourceList
+    outline.rowSizeStyle = .custom
+    outline.indentationPerLevel = 0
+    outline.backgroundColor = .clear
+    outline.dataSource = self
+    outline.delegate = self
+    let menu = NSMenu()
+    menu.delegate = self
+    outline.menu = menu
     let scroll = NSScrollView()
-    scroll.documentView = table
+    scroll.documentView = outline
     scroll.drawsBackground = false
     scroll.hasVerticalScroller = true
     scroll.autohidesScrollers = true
@@ -373,74 +396,186 @@ final class ChatSidebar: NSViewController, NSTableViewDataSource, NSTableViewDel
     view = root
   }
 
-  func focus() { view.window?.makeFirstResponder(table) }
-
-  private var quiet = false
-
-  func set(_ items: [[String: String]], sel: Int) {
-    quiet = true
-    let top = table.enclosingScrollView?.contentView.bounds.origin
-    self.items = items
-    table.reloadData()
-    if sel >= 0 { table.selectRowIndexes([sel], byExtendingSelection: false) } else { table.deselectAll(nil) }
-    if let top = top { table.enclosingScrollView?.contentView.scroll(to: top) }
-    quiet = false
-  }
+  func focus() { view.window?.makeFirstResponder(outline) }
 
   func clear() {
     quiet = true
-    table.deselectAll(nil)
+    outline.deselectAll(nil)
     quiet = false
   }
 
-  func numberOfRows(in tableView: NSTableView) -> Int { items.count }
-
-  func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { items[row]["group"] != nil }
-
-  func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { items[row]["group"] == nil }
-
-  func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { items[row]["group"] != nil ? 28 : 58 }
-
-  func tableViewSelectionDidChange(_ notification: Notification) {
-    if !quiet, table.selectedRow >= 0 { onSelect?(table.selectedRow) }
+  /// Dart 送來的：[{id, name, symbol, image?, collapsed, rows:[{group}|{key,title,date}]}]
+  func set(_ sources: [[String: Any]], sel: String?) {
+    quiet = true
+    let top = outline.enclosingScrollView?.contentView.bounds.origin
+    roots = sources.map { s in
+      let id = s["id"] as? String ?? ""
+      let n = SideNode(.source, key: id, title: s["name"] as? String ?? "",
+                       symbol: s["symbol"] as? String ?? "bubble.left", image: s["image"] as? String)
+      if s["collapsed"] as? Bool == true { collapsed.insert(id) } else { collapsed.remove(id) }
+      n.children = (s["rows"] as? [[String: String]] ?? []).map { r in
+        if let g = r["group"] { return SideNode(.group, key: "", title: g) }
+        return SideNode(.session, key: r["key"] ?? "", title: r["title"] ?? "", date: r["date"] ?? "")
+      }
+      return n
+    }
+    outline.reloadData()
+    for r in roots where !collapsed.contains(r.key) { outline.expandItem(r) }
+    if let sel = sel, let n = roots.flatMap({ $0.children }).first(where: { $0.key == sel }) {
+      let row = outline.row(forItem: n)
+      if row >= 0 { outline.selectRowIndexes([row], byExtendingSelection: false) }
+    } else {
+      outline.deselectAll(nil)
+    }
+    if let top = top { outline.enclosingScrollView?.contentView.scroll(to: top) }
+    quiet = false
   }
 
-  func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-    let it = items[row]
-    if let g = it["group"] {
-      let t = NSTextField(labelWithString: g)
-      t.font = .systemFont(ofSize: 11, weight: .semibold)
-      t.textColor = .secondaryLabelColor
-      let v = NSTableCellView()
-      t.translatesAutoresizingMaskIntoConstraints = false
+  func outlineView(_ o: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+    item == nil ? roots.count : (item as? SideNode)?.children.count ?? 0
+  }
+
+  func outlineView(_ o: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+    item == nil ? roots[index] : (item as! SideNode).children[index]
+  }
+
+  func outlineView(_ o: NSOutlineView, isItemExpandable item: Any) -> Bool { (item as? SideNode)?.kind == .source }
+
+  func outlineView(_ o: NSOutlineView, shouldSelectItem item: Any) -> Bool { (item as? SideNode)?.kind == .session }
+
+  func outlineView(_ o: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
+    switch (item as? SideNode)?.kind {
+    case .source: return 34
+    case .group: return 24
+    default: return 52
+    }
+  }
+
+  func outlineViewItemDidExpand(_ n: Notification) { report(n, false) }
+  func outlineViewItemDidCollapse(_ n: Notification) { report(n, true) }
+
+  private func report(_ n: Notification, _ c: Bool) {
+    guard !quiet, let it = n.userInfo?["NSObject"] as? SideNode else { return }
+    if c { collapsed.insert(it.key) } else { collapsed.remove(it.key) }
+    send?("collapse", ["source": it.key, "collapsed": c])
+  }
+
+  func outlineViewSelectionDidChange(_ notification: Notification) {
+    guard !quiet, let n = outline.item(atRow: outline.selectedRow) as? SideNode, n.kind == .session else { return }
+    send?("select", n.key)
+  }
+
+  private func label(_ s: String, _ font: NSFont, _ color: NSColor = .labelColor) -> NSTextField {
+    let t = NSTextField(labelWithString: s)
+    t.font = font
+    t.textColor = color
+    t.lineBreakMode = .byTruncatingTail
+    t.translatesAutoresizingMaskIntoConstraints = false
+    return t
+  }
+
+  func outlineView(_ o: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+    guard let n = item as? SideNode else { return nil }
+    let v = NSTableCellView()
+    switch n.kind {
+    case .source:
+      let icon = NSImageView()
+      if let p = n.image, let img = NSImage(contentsOfFile: p) {
+        icon.image = img
+        icon.wantsLayer = true
+        icon.layer?.cornerRadius = 4
+        icon.layer?.masksToBounds = true
+      } else {
+        icon.image = NSImage(systemSymbolName: n.symbol, accessibilityDescription: nil)
+        icon.contentTintColor = .controlAccentColor
+      }
+      icon.imageScaling = .scaleProportionallyUpOrDown
+      icon.translatesAutoresizingMaskIntoConstraints = false
+      let t = label(n.title, .systemFont(ofSize: 13, weight: .semibold))
+      let c = label("\(n.children.filter { $0.kind == .session }.count)", .systemFont(ofSize: 11), .tertiaryLabelColor)
+      for x in [icon, t, c] as [NSView] { v.addSubview(x) }
+      v.imageView = icon
+      v.textField = t
+      NSLayoutConstraint.activate([
+        icon.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
+        icon.centerYAnchor.constraint(equalTo: v.centerYAnchor),
+        icon.widthAnchor.constraint(equalToConstant: 18),
+        icon.heightAnchor.constraint(equalToConstant: 18),
+        t.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+        t.centerYAnchor.constraint(equalTo: v.centerYAnchor),
+        c.leadingAnchor.constraint(greaterThanOrEqualTo: t.trailingAnchor, constant: 6),
+        c.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
+        c.centerYAnchor.constraint(equalTo: v.centerYAnchor),
+      ])
+    case .group:
+      let t = label(n.title, .systemFont(ofSize: 11, weight: .medium), .secondaryLabelColor)
       v.addSubview(t)
       NSLayoutConstraint.activate([
-        t.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
-        t.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -4),
+        t.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 28),
+        t.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -8),
+        t.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -3),
       ])
-      return v
+    case .session:
+      let t = label(n.title, .systemFont(ofSize: 13))
+      let d = label(n.date, .systemFont(ofSize: 11), .secondaryLabelColor)
+      for x in [t, d] { v.addSubview(x) }
+      v.textField = t
+      NSLayoutConstraint.activate([
+        t.topAnchor.constraint(equalTo: v.topAnchor, constant: 8),
+        t.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 28),
+        t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
+        d.topAnchor.constraint(equalTo: t.bottomAnchor, constant: 2),
+        d.leadingAnchor.constraint(equalTo: t.leadingAnchor),
+      ])
     }
-    let v = NSTableCellView()
-    let title = NSTextField(wrappingLabelWithString: it["title"] ?? "")
-    title.font = .systemFont(ofSize: 13)
-    title.maximumNumberOfLines = 2
-    title.lineBreakMode = .byTruncatingTail
-    title.cell?.truncatesLastVisibleLine = true
-    let date = NSTextField(labelWithString: it["date"] ?? "")
-    date.font = .systemFont(ofSize: 11)
-    date.textColor = .secondaryLabelColor
-    v.textField = title
-    for x in [title, date] {
-      x.translatesAutoresizingMaskIntoConstraints = false
-      v.addSubview(x)
-    }
-    NSLayoutConstraint.activate([
-      title.topAnchor.constraint(equalTo: v.topAnchor, constant: 6),
-      title.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
-      title.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
-      date.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 1),
-      date.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-    ])
     return v
+  }
+
+  // ── 右鍵選單：來源換圖示、改名字 ──
+
+  private var menuSource: SideNode?
+
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    menu.removeAllItems()
+    let row = outline.clickedRow
+    guard row >= 0, let n = outline.item(atRow: row) as? SideNode, n.kind == .source else { menuSource = nil; return }
+    menuSource = n
+    for (t, a) in [("更換圖示…", #selector(pickIcon)), ("使用預設圖示", #selector(resetIcon)), ("重新命名…", #selector(rename))] {
+      let it = NSMenuItem(title: t, action: a, keyEquivalent: "")
+      it.target = self
+      it.isEnabled = t != "使用預設圖示" || n.image != nil
+      menu.addItem(it)
+    }
+  }
+
+  @objc private func pickIcon() {
+    guard let n = menuSource, let w = view.window else { return }
+    let p = NSOpenPanel()
+    p.allowedContentTypes = [.png, .jpeg, .tiff, .heic, .gif, .webP]
+    p.message = "選一張圖當「\(n.title)」的圖示"
+    p.beginSheetModal(for: w) { [weak self] r in
+      if r == .OK, let u = p.url { self?.send?("icon", ["source": n.key, "path": u.path]) }
+    }
+  }
+
+  @objc private func resetIcon() {
+    guard let n = menuSource else { return }
+    send?("icon", ["source": n.key, "path": NSNull()])
+  }
+
+  @objc private func rename() {
+    guard let n = menuSource, let w = view.window else { return }
+    let a = NSAlert()
+    a.messageText = "重新命名"
+    a.addButton(withTitle: "好")
+    a.addButton(withTitle: "取消")
+    let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+    f.stringValue = n.title
+    a.accessoryView = f
+    a.window.initialFirstResponder = f
+    a.beginSheetModal(for: w) { [weak self] r in
+      let s = f.stringValue.trimmingCharacters(in: .whitespaces)
+      if r == .alertFirstButtonReturn, !s.isEmpty { self?.send?("rename", ["source": n.key, "name": s]) }
+    }
   }
 }
