@@ -9,8 +9,8 @@ class MainFlutterWindow: NSWindow {
   private var chat: ChatWindowParts?
 
   override func awakeFromNib() {
-    // 聊天視窗的畫面樣品：側欄、工具列用系統元件
-    if ProcessInfo.processInfo.environment["GOKU_CHAT_DEMO"] != nil {
+    // 聊天視窗：側欄、工具列用系統元件
+    if ProcessInfo.processInfo.environment["KINTOUN_UI"] == "chat" {
       chat = ChatWindowParts(window: self)
       startWinshot()
       super.awakeFromNib()
@@ -210,7 +210,7 @@ class NativeSwitchView: NSView {
 }
 
 
-// MARK: - 聊天視窗（樣品）
+// MARK: - 聊天視窗
 
 /// 聊天視窗的系統元件：左邊側欄（搜尋＋對話清單）、上方工具列。右邊對話是 Flutter。
 final class ChatWindowParts: NSObject, NSToolbarDelegate {
@@ -245,7 +245,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
     window.contentViewController = split
     window.styleMask.insert(.fullSizeContentView)
     window.titleVisibility = .hidden
-    window.title = "聊天"
+    window.title = "筋斗雲"
     window.toolbarStyle = .unified
     let tb = NSToolbar(identifier: "chat")
     tb.delegate = self
@@ -263,6 +263,10 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
   }
 
   @objc private func noop() {}
+  @objc private func newChat() {
+    side.clear()
+    ch.invokeMethod("new", arguments: nil)
+  }
 
   private enum ID {
     static let list = NSToolbarItem.Identifier("list")
@@ -298,7 +302,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
     case ID.new:
       let it = NSToolbarItem(itemIdentifier: id)
       it.target = self
-      it.action = #selector(noop)
+      it.action = #selector(newChat)
       it.image = img("plus", "新對話")
       it.label = "新對話"
       it.isBordered = true
@@ -371,10 +375,22 @@ final class ChatSidebar: NSViewController, NSTableViewDataSource, NSTableViewDel
 
   func focus() { view.window?.makeFirstResponder(table) }
 
+  private var quiet = false
+
   func set(_ items: [[String: String]], sel: Int) {
+    quiet = true
+    let top = table.enclosingScrollView?.contentView.bounds.origin
     self.items = items
     table.reloadData()
-    table.selectRowIndexes([sel], byExtendingSelection: false)
+    if sel >= 0 { table.selectRowIndexes([sel], byExtendingSelection: false) } else { table.deselectAll(nil) }
+    if let top = top { table.enclosingScrollView?.contentView.scroll(to: top) }
+    quiet = false
+  }
+
+  func clear() {
+    quiet = true
+    table.deselectAll(nil)
+    quiet = false
   }
 
   func numberOfRows(in tableView: NSTableView) -> Int { items.count }
@@ -386,7 +402,7 @@ final class ChatSidebar: NSViewController, NSTableViewDataSource, NSTableViewDel
   func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { items[row]["group"] != nil ? 28 : 58 }
 
   func tableViewSelectionDidChange(_ notification: Notification) {
-    if table.selectedRow >= 0 { onSelect?(table.selectedRow) }
+    if !quiet, table.selectedRow >= 0 { onSelect?(table.selectedRow) }
   }
 
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {

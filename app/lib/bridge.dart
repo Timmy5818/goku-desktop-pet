@@ -35,7 +35,9 @@ class Bridge {
         try {
           final m = jsonDecode(line);
           _on[m['call']]?.call(m['arg']);
-        } catch (_) {}
+        } catch (e, st) {
+          stderr.writeln('bridge: $e\n$st');
+        }
       },
       onDone: () => exit(0),
       onError: (_) => exit(0),

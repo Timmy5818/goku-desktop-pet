@@ -146,7 +146,7 @@ enum Event {
 }
 
 /// 畫面程式放在哪裡。開發時用 `app/build` 裡剛做好的。
-fn ui_exe() -> Option<PathBuf> {
+pub(crate) fn ui_exe() -> Option<PathBuf> {
     let me = std::env::current_exe().ok()?;
     let dir = me.parent()?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

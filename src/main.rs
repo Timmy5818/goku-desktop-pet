@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")] // 不要跳出黑色主控台
 
+mod chat;
 mod anim;
 mod canvas;
 mod clip;
@@ -923,6 +924,7 @@ fn main() {
             std::process::exit(i32::from(!failed.is_empty()));
         }
         "--settings" => return settings_window::run(true, ""),
+        "--chat" => return chat::run(),
         // 開發用：沒有寵物也能打開，直接讀寫設定檔
         "--settings-alone" => return settings_window::run(false, arg(1)),
         "--snapshot" => {

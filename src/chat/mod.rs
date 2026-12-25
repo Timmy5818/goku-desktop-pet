@@ -1,0 +1,239 @@
+//! 聊天視窗的管家（`kintoun --chat`）：打開 Flutter 畫面，幫畫面跑 AI 工具、讀舊對話。
+//! 和設定視窗一樣，畫面只負責顯示，資料都在這裡。畫面關了，這裡和正在跑的 AI 一起結束。
+
+mod claude;
+mod history;
+
+use crate::link;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    io::Write,
+    path::PathBuf,
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::mpsc,
+};
+
+/// 畫面送來的
+#[derive(Deserialize, Debug)]
+#[serde(tag = "cmd", rename_all = "camelCase")]
+enum Cmd {
+    Ready,
+    Open { id: String },
+    New,
+    Send { text: String },
+    Stop,
+}
+
+enum Event {
+    Ui(Option<Cmd>),
+    /// 第幾次啟動的 claude 送來的（舊的已經停掉的就不理）
+    Ai(u64, claude::Ev),
+}
+
+struct Ui {
+    child: Child,
+    input: ChildStdin,
+}
+
+impl Ui {
+    fn open(tx: mpsc::Sender<Event>) -> std::io::Result<Self> {
+        let exe = crate::settings_window::ui_exe()
+            .ok_or_else(|| std::io::Error::other("找不到畫面程式"))?;
+        let mut child = Command::new(exe)
+            .env("KINTOUN_UI", "chat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(if cfg!(debug_assertions) {
+                Stdio::inherit()
+            } else {
+                Stdio::null()
+            })
+            .spawn()?;
+        let (Some(input), Some(out)) = (child.stdin.take(), child.stdout.take()) else {
+            return Err(std::io::Error::other("沒有管線"));
+        };
+        link::listen(out, move |m| {
+            let _ = tx.send(Event::Ui(m));
+        });
+        Ok(Ui { child, input })
+    }
+
+    fn call(&mut self, f: &str, arg: &Value) {
+        if cfg!(debug_assertions) {
+            eprintln!("→ {f} {}", arg.to_string().chars().take(160).collect::<String>());
+        }
+        let mut b = serde_json::to_vec(&json!({"call": f, "arg": arg})).unwrap_or_default();
+        b.push(b'\n');
+        let _ = self.input.write_all(&b).and_then(|()| self.input.flush());
+    }
+}
+
+impl Drop for Ui {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// 目前打開的對話
+struct Cur {
+    id: Option<String>,
+    cwd: PathBuf,
+    run: Option<claude::Run>,
+    round: u64,
+}
+
+struct Chat {
+    tx: mpsc::Sender<Event>,
+    ui: Ui,
+    root: Option<PathBuf>,
+    path: Option<String>,
+    cur: Cur,
+    round: u64,
+}
+
+impl Chat {
+    fn sessions(&mut self) {
+        let list = self.root.as_deref().map(history::list).unwrap_or_default();
+        self.ui.call("sessions", &json!(list));
+    }
+
+    fn stop(&mut self) {
+        self.cur.run = None; // 關掉程式
+    }
+
+    fn handle(&mut self, e: Event) -> bool {
+        match e {
+            Event::Ui(None) => return false,
+            Event::Ui(Some(c)) => self.cmd(c),
+            Event::Ai(g, ev) if g == self.cur.round => {
+                match &ev {
+                    claude::Ev::Session(id) => {
+                        let new = self.cur.id.is_none();
+                        self.cur.id = Some(id.clone());
+                        if new {
+                            self.sessions();
+                        }
+                    }
+                    claude::Ev::Done { .. } => self.sessions(),
+                    claude::Ev::Exited => self.cur.run = None,
+                    _ => {}
+                }
+                self.ui.call("ev", &ev.to_json());
+            }
+            Event::Ai(..) => {}
+        }
+        true
+    }
+
+    fn cmd(&mut self, c: Cmd) {
+        match c {
+            Cmd::Ready => {
+                let home = dirs::home_dir().unwrap_or_default();
+                self.ui.call(
+                    "init",
+                    &json!({"claude": claude::bin().is_some(), "home": home}),
+                );
+                self.sessions();
+                // 開發用：KINTOUN_CHAT_TEST="資料夾|訊息" 會在那個資料夾開新對話並送出
+                if let Ok(t) = std::env::var("KINTOUN_CHAT_TEST")
+                    && let Some((dir, text)) = t.split_once('|')
+                {
+                    self.cur = Cur { id: None, cwd: dir.into(), run: None, round: 0 };
+                    self.ui.call("history", &json!({"id": null, "cwd": dir, "messages": [{"role": "user", "parts": [{"type": "text", "text": text}]}]}));
+                    self.cmd(Cmd::Send { text: text.into() });
+                }
+            }
+            Cmd::Open { id } => {
+                self.stop();
+                let file = self.root.as_deref().and_then(|r| history::find(r, &id));
+                let Some(file) = file else { return };
+                let item = history::summarize(&file);
+                let msgs = history::load(&file);
+                if let Some(it) = &item {
+                    self.cur = Cur {
+                        id: Some(id.clone()),
+                        cwd: PathBuf::from(&it.cwd),
+                        run: None,
+                        round: 0,
+                    };
+                }
+                self.ui.call("history", &json!({"id": id, "item": item, "messages": msgs}));
+            }
+            Cmd::New => {
+                self.stop();
+                let cwd = if self.cur.cwd.is_dir() {
+                    self.cur.cwd.clone()
+                } else {
+                    dirs::home_dir().unwrap_or_default()
+                };
+                self.cur = Cur { id: None, cwd, run: None, round: 0 };
+                self.ui.call("history", &json!({"id": null, "cwd": self.cur.cwd, "messages": []}));
+            }
+            Cmd::Send { text } => {
+                if self.cur.run.is_none() {
+                    self.round += 1;
+                    let (g, tx) = (self.round, self.tx.clone());
+                    let cwd = if self.cur.cwd.is_dir() {
+                        self.cur.cwd.clone()
+                    } else {
+                        dirs::home_dir().unwrap_or_default()
+                    };
+                    match claude::Run::start(&cwd, self.cur.id.as_deref(), self.path.as_deref(), move |e| {
+                        let _ = tx.send(Event::Ai(g, e));
+                    }) {
+                        Ok(r) => {
+                            self.cur.run = Some(r);
+                            self.cur.round = g;
+                        }
+                        Err(e) => {
+                            self.ui.call("ev", &json!({"kind": "done", "error": e.to_string()}));
+                            return;
+                        }
+                    }
+                }
+                if let Some(r) = &mut self.cur.run
+                    && let Err(e) = r.send(&text)
+                {
+                    self.cur.run = None;
+                    self.ui.call("ev", &json!({"kind": "done", "error": e.to_string()}));
+                }
+            }
+            Cmd::Stop => {
+                self.stop();
+                self.ui.call("ev", &json!({"kind": "done", "stopped": true}));
+            }
+        }
+    }
+}
+
+pub fn run() {
+    let (tx, rx) = mpsc::channel();
+    let ui = match Ui::open(tx.clone()) {
+        Ok(u) => u,
+        Err(e) => {
+            eprintln!("聊天視窗打不開：{e}");
+            return;
+        }
+    };
+    let mut chat = Chat {
+        tx,
+        ui,
+        root: history::root(),
+        path: claude::login_path(),
+        cur: Cur {
+            id: None,
+            cwd: dirs::home_dir().unwrap_or_default(),
+            run: None,
+            round: 0,
+        },
+        round: 0,
+    };
+    for e in rx {
+        if !chat.handle(e) {
+            break;
+        }
+    }
+    chat.stop();
+}
