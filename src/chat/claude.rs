@@ -158,6 +158,16 @@ pub fn login_path() -> Option<String> {
     (!p.is_empty()).then_some(p)
 }
 
+/// 啟動時的選項：模型、思考強度、權限模式、權限詢問要交給誰
+#[derive(Default, Clone)]
+pub struct Opts {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub mode: Option<String>,
+    /// 權限詢問用的 MCP 設定（JSON）；None = 照 Claude Code 自己的設定
+    pub mcp: Option<String>,
+}
+
 /// 一個正在跑的 claude。輸入保持開著，同一個對話可以一直傳下去。
 pub struct Run {
     child: Child,
@@ -169,6 +179,7 @@ impl Run {
         cwd: &Path,
         resume: Option<&str>,
         path: Option<&str>,
+        opts: &Opts,
         got: impl Fn(Ev) + Send + 'static,
     ) -> std::io::Result<Self> {
         let exe =
@@ -189,6 +200,23 @@ impl Run {
             .stderr(Stdio::null());
         if let Some(id) = resume {
             c.args(["--resume", id]);
+        }
+        if let Some(m) = &opts.model {
+            c.args(["--model", m]);
+        }
+        if let Some(e) = &opts.effort {
+            c.args(["--effort", e]);
+        }
+        if let Some(m) = &opts.mode {
+            c.args(["--permission-mode", m]);
+        }
+        if let Some(cfg) = &opts.mcp {
+            c.args([
+                "--mcp-config",
+                cfg,
+                "--permission-prompt-tool",
+                super::approve::TOOL,
+            ]);
         }
         if let Some(p) = path {
             c.env("PATH", p);
@@ -215,8 +243,11 @@ impl Run {
         Ok(Run { child, input })
     }
 
-    pub fn send(&mut self, text: &str) -> std::io::Result<()> {
-        let m = json!({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}});
+    /// 傳一則訊息；`blocks` 是已經做好的圖片區塊
+    pub fn send(&mut self, text: &str, blocks: Vec<Value>) -> std::io::Result<()> {
+        let mut content = blocks;
+        content.push(json!({"type": "text", "text": text}));
+        let m = json!({"type": "user", "message": {"role": "user", "content": content}});
         let mut b = serde_json::to_vec(&m)?;
         b.push(b'\n');
         self.input.write_all(&b)?;
@@ -305,4 +336,45 @@ mod tests {
             }]
         );
     }
+}
+
+/// 附件：圖片做成圖片區塊（AI 看得到），其他檔案在訊息後面列出路徑（AI 自己去讀）
+pub fn attach(files: &[String], text: &str) -> (String, Vec<Value>) {
+    use base64::Engine;
+    let mut blocks = vec![];
+    let mut others = vec![];
+    for f in files {
+        let p = Path::new(f);
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let mime = match ext.as_str() {
+            "png" => Some("image/png"),
+            "jpg" | "jpeg" => Some("image/jpeg"),
+            "gif" => Some("image/gif"),
+            "webp" => Some("image/webp"),
+            _ => None,
+        };
+        let small = std::fs::metadata(p).is_ok_and(|m| m.len() <= 5 << 20);
+        match (mime, small) {
+            (Some(m), true) => match std::fs::read(p) {
+                Ok(b) => blocks.push(json!({"type": "image", "source": {
+                    "type": "base64", "media_type": m,
+                    "data": base64::engine::general_purpose::STANDARD.encode(b),
+                }})),
+                Err(_) => others.push(f.clone()),
+            },
+            _ => others.push(f.clone()),
+        }
+    }
+    let mut t = text.to_owned();
+    if !others.is_empty() {
+        t.push_str("\n\n附件：\n");
+        for o in others {
+            t.push_str(&format!("- {o}\n"));
+        }
+    }
+    (t, blocks)
 }

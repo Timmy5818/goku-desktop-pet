@@ -1,6 +1,7 @@
 //! 聊天視窗的管家（`kintoun --chat`）：打開 Flutter 畫面，幫畫面跑 AI 工具、讀舊對話。
 //! 和設定視窗一樣，畫面只負責顯示，資料都在這裡。畫面關了，這裡和正在跑的 AI 一起結束。
 
+pub mod approve;
 mod claude;
 mod history;
 mod prefs;
@@ -26,6 +27,19 @@ enum Cmd {
     New,
     Send {
         text: String,
+        #[serde(default)]
+        files: Vec<String>,
+    },
+    /// 模型、思考強度、權限模式；改了下一句話生效
+    Opts {
+        model: Option<String>,
+        effort: Option<String>,
+        mode: Option<String>,
+    },
+    /// 回答權限詢問：allow／always（這次對話都允許）／deny
+    Answer {
+        id: u64,
+        choice: String,
     },
     Stop,
     /// 來源換圖示（None = 改回預設）
@@ -65,6 +79,7 @@ enum Event {
     Ui(Option<Cmd>),
     /// 第幾次啟動的 claude 送來的（舊的已經停掉的就不理）
     Ai(u64, claude::Ev),
+    Ask(approve::Ask),
 }
 
 struct Ui {
@@ -131,6 +146,11 @@ struct Chat {
     root: Option<PathBuf>,
     path: Option<String>,
     prefs: prefs::Prefs,
+    gate: Option<approve::Gate>,
+    asks: std::collections::BTreeMap<u64, approve::Ask>,
+    ask_id: u64,
+    /// 這次對話已經按過「都允許」的工具
+    allowed: std::collections::BTreeSet<String>,
     cur: Cur,
     round: u64,
 }
@@ -169,6 +189,28 @@ impl Chat {
 
     fn stop(&mut self) {
         self.cur.run = None; // 關掉程式
+        for (_, a) in std::mem::take(&mut self.asks) {
+            a.answer(false);
+        }
+    }
+
+    fn opts_json(&self) -> Value {
+        json!({"model": self.prefs.model, "effort": self.prefs.effort, "mode": self.prefs.mode})
+    }
+
+    fn opts(&self) -> claude::Opts {
+        let p = &self.prefs;
+        claude::Opts {
+            model: p.model.clone(),
+            effort: p.effort.clone(),
+            mode: p.mode.clone(),
+            // 「照 Claude Code 自己的設定」時不接手權限詢問
+            mcp: if p.mode.as_deref() == Some("bypassPermissions") {
+                None
+            } else {
+                self.gate.as_ref().and_then(approve::Gate::mcp_config)
+            },
+        }
     }
 
     fn handle(&mut self, e: Event) -> bool {
@@ -191,6 +233,26 @@ impl Chat {
                 self.ui.call("ev", &ev.to_json());
             }
             Event::Ai(..) => {}
+            Event::Ask(a) => {
+                if cfg!(debug_assertions) {
+                    eprintln!("ask {} {}", a.tool, a.input);
+                }
+                // 開發用：KINTOUN_CHAT_AUTO=allow|deny 自動回答（測試權限詢問有沒有接通）
+                if let Ok(v) = std::env::var("KINTOUN_CHAT_AUTO") {
+                    eprintln!("auto-{v} {}", a.tool);
+                    a.answer(v == "allow");
+                } else if self.allowed.contains(&a.tool) {
+                    a.answer(true);
+                } else {
+                    self.ask_id += 1;
+                    let id = self.ask_id;
+                    self.ui.call(
+                        "ev",
+                        &json!({"kind": "ask", "id": id, "tool": a.tool, "input": a.input}),
+                    );
+                    self.asks.insert(id, a);
+                }
+            }
         }
         true
     }
@@ -199,6 +261,7 @@ impl Chat {
         match c {
             Cmd::Ready => {
                 let home = dirs::home_dir().unwrap_or_default();
+                self.ui.call("opts", &self.opts_json());
                 self.ui.call(
                     "init",
                     &json!({"claude": claude::bin().is_some(), "home": home}),
@@ -220,11 +283,15 @@ impl Chat {
                         round: 0,
                     };
                     self.ui.call("history", &json!({"id": null, "cwd": dir, "messages": [{"role": "user", "parts": [{"type": "text", "text": text}]}]}));
-                    self.cmd(Cmd::Send { text: text.into() });
+                    self.cmd(Cmd::Send {
+                        text: text.into(),
+                        files: vec![],
+                    });
                 }
             }
             Cmd::Open { id } => {
                 self.stop();
+                self.allowed.clear();
                 let file = self.root.as_deref().and_then(|r| history::find(r, &id));
                 let Some(file) = file else { return };
                 let mut item = history::summarize(&file);
@@ -299,6 +366,7 @@ impl Chat {
             }
             Cmd::New => {
                 self.stop();
+                self.allowed.clear();
                 let cwd = if self.cur.cwd.is_dir() {
                     self.cur.cwd.clone()
                 } else {
@@ -316,7 +384,45 @@ impl Chat {
                     &json!({"id": null, "cwd": self.cur.cwd, "messages": []}),
                 );
             }
-            Cmd::Send { text } => {
+            Cmd::Opts {
+                model,
+                effort,
+                mode,
+            } => {
+                let ok = |v: &Option<String>, list: &[&str]| {
+                    v.clone().filter(|x| list.contains(&x.as_str()))
+                };
+                self.prefs.model = model.filter(|m| {
+                    !m.is_empty()
+                        && m.len() < 60
+                        && m.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || "-._[]".contains(c))
+                });
+                self.prefs.effort = ok(&effort, &["low", "medium", "high", "xhigh", "max"]);
+                self.prefs.mode = ok(
+                    &mode,
+                    &[
+                        "manual",
+                        "acceptEdits",
+                        "plan",
+                        "auto",
+                        "dontAsk",
+                        "bypassPermissions",
+                    ],
+                );
+                self.prefs.save();
+                self.stop(); // 下一句話用新設定重新啟動（會接著同一段對話）
+                self.ui.call("opts", &self.opts_json());
+            }
+            Cmd::Answer { id, choice } => {
+                if let Some(a) = self.asks.remove(&id) {
+                    if choice == "always" {
+                        self.allowed.insert(a.tool.clone());
+                    }
+                    a.answer(choice != "deny");
+                }
+            }
+            Cmd::Send { text, files } => {
                 if self.cur.run.is_none() {
                     self.round += 1;
                     let (g, tx) = (self.round, self.tx.clone());
@@ -325,10 +431,12 @@ impl Chat {
                     } else {
                         dirs::home_dir().unwrap_or_default()
                     };
+                    let opts = self.opts();
                     match claude::Run::start(
                         &cwd,
                         self.cur.id.as_deref(),
                         self.path.as_deref(),
+                        &opts,
                         move |e| {
                             let _ = tx.send(Event::Ai(g, e));
                         },
@@ -344,8 +452,9 @@ impl Chat {
                         }
                     }
                 }
+                let (text, blocks) = claude::attach(&files, &text);
                 if let Some(r) = &mut self.cur.run
-                    && let Err(e) = r.send(&text)
+                    && let Err(e) = r.send(&text, blocks)
                 {
                     self.cur.run = None;
                     self.ui
@@ -391,11 +500,21 @@ pub fn run() {
         }
     };
     let mut chat = Chat {
-        tx,
+        tx: tx.clone(),
         ui,
         root: history::root(),
         path: claude::login_path(),
         prefs: prefs::Prefs::load(),
+        gate: {
+            let t = tx.clone();
+            approve::Gate::open(move |a| {
+                let _ = t.send(Event::Ask(a));
+            })
+            .ok()
+        },
+        asks: Default::default(),
+        ask_id: 0,
+        allowed: Default::default(),
         cur: Cur {
             id: None,
             msgs: vec![],

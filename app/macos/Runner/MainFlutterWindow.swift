@@ -218,12 +218,14 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
   private weak var window: NSWindow?
   private let side = ChatSidebar()
   private var ch: FlutterMethodChannel!
+  private weak var flutterView: NSView?
 
   init(window: NSWindow) {
     self.window = window
     super.init()
     let vc = FlutterViewController()
     RegisterGeneratedPlugins(registry: vc)
+    flutterView = vc.view
     ch = FlutterMethodChannel(name: "goku/chat", binaryMessenger: vc.engine.binaryMessenger)
     side.send = { [weak self] m, a in self?.ch.invokeMethod(m, arguments: a) }
     ch.setMethodCallHandler { [weak self] call, result in
@@ -231,6 +233,12 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
         self?.side.set(a["sources"] as? [[String: Any]] ?? [], sel: a["sel"] as? String)
       } else if call.method == "title", let a = call.arguments as? [String: Any] {
         self?.setTitle(a["text"] as? String ?? "", editable: a["editable"] as? Bool ?? false)
+      } else if call.method == "menu", let a = call.arguments as? [String: Any] {
+        return self?.popMenu(a, result) ?? result(-1)
+      } else if call.method == "pickFiles" {
+        return self?.pickFiles(result) ?? result(nil)
+      } else if call.method == "dictate" {
+        NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
       }
       result(nil)
     }
@@ -267,6 +275,42 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
   }
 
   @objc private func noop() {}
+
+  /// 系統原生的彈出選單，放在 Flutter 指定的位置
+  private var menuResult: FlutterResult?
+  private func popMenu(_ a: [String: Any], _ result: @escaping FlutterResult) {
+    guard let v = flutterView else { return result(-1) }
+    let m = NSMenu()
+    let checked = a["checked"] as? Int ?? -1
+    for (i, t) in (a["items"] as? [String] ?? []).enumerated() {
+      let it = NSMenuItem(title: t, action: #selector(menuPicked(_:)), keyEquivalent: "")
+      it.target = self
+      it.tag = i
+      it.state = i == checked ? .on : .off
+      m.addItem(it)
+    }
+    let x = CGFloat((a["x"] as? NSNumber)?.doubleValue ?? 0)
+    let y = CGFloat((a["y"] as? NSNumber)?.doubleValue ?? 0)
+    let p = NSPoint(x: x, y: v.isFlipped ? y : v.bounds.height - y)
+    menuResult = result
+    let picked = m.popUp(positioning: nil, at: p, in: v)
+    if !picked, let r = menuResult { menuResult = nil; r(-1) }
+  }
+
+  @objc private func menuPicked(_ it: NSMenuItem) {
+    menuResult?(it.tag)
+    menuResult = nil
+  }
+
+  private func pickFiles(_ result: @escaping FlutterResult) {
+    guard let w = window else { return result(nil) }
+    let p = NSOpenPanel()
+    p.allowsMultipleSelection = true
+    p.canChooseDirectories = false
+    p.message = "選要一起送出的檔案或圖片"
+    p.beginSheetModal(for: w) { r in result(r == .OK ? p.urls.map { $0.path } : nil) }
+  }
+
   @objc private func regen() { ch.invokeMethod("regen", arguments: nil) }
   @objc private func act(_ g: NSToolbarItemGroup) {
     if g.selectedIndex == 0 { ch.invokeMethod("deleteCur", arguments: nil) } else { ch.invokeMethod("copyAll", arguments: nil) }

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 import 'bridge.dart';
 import 'ui.dart';
@@ -21,7 +22,11 @@ class Part {
   bool? ok;
   String? output;
   bool open = false;
+  /// 權限詢問：編號與回答（null = 還沒回答）
+  int askId = 0;
+  String? answer;
   Part.text(this.text) : type = 'text', id = '', name = '', input = null;
+  Part.ask(this.askId, this.name, this.input) : type = 'ask', text = '', id = '';
   Part.tool(this.id, this.name, this.input) : type = 'tool', text = '';
   factory Part.from(Map m) {
     if (m['type'] == 'tool') {
@@ -53,6 +58,10 @@ class ChatModel extends ChangeNotifier {
   int start = 0;
   bool loadingOlder = false;
   final msgs = <Msg>[];
+  /// 模型、思考強度、權限模式（null = Claude Code 預設）
+  String? model, effort, mode;
+  /// 要一起送出的附件（檔案路徑）
+  final files = <String>[];
   /// 下面輸入框要填的字（編輯舊訊息時用）
   final draft = ValueNotifier<String?>(null);
   final toast = ValueNotifier<String?>(null);
@@ -200,6 +209,12 @@ void startChat() {
     chat.notify();
   });
   Bridge.on('toast', (a) => chat.toast.value = '$a');
+  Bridge.on('opts', (a) {
+    chat.model = a['model'] as String?;
+    chat.effort = a['effort'] as String?;
+    chat.mode = a['mode'] as String?;
+    chat.notify();
+  });
   Bridge.on('ev', (e) => _onEv(e as Map));
   Bridge.start();
   Bridge.send({'cmd': 'ready'});
@@ -237,26 +252,63 @@ void _onEv(Map e) {
           }
         }
       }
+    case 'ask':
+      _assistant().parts.add(Part.ask(e['id'] as int, '${e['tool']}', e['input']));
     case 'done':
       chat.busy = false;
+      _expireAsks();
       if (e['error'] != null) _assistant().parts.add(Part.text('⚠️ ${e['error']}'));
     case 'exited':
       chat.busy = false;
+      _expireAsks();
   }
   chat.notify();
 }
 
+/// AI 停了，還沒回答的詢問就作廢
+void _expireAsks() {
+  for (final m in chat.msgs) {
+    for (final x in m.parts) {
+      if (x.type == 'ask' && x.answer == null) x.answer = 'expired';
+    }
+  }
+}
+
+void answer(Part x, String choice) {
+  x.answer = choice;
+  Bridge.send({'cmd': 'answer', 'id': x.askId, 'choice': choice});
+  chat.notify();
+}
+
+void setOpts({String? model, String? effort, String? mode, bool clearModel = false}) {
+  Bridge.send({
+    'cmd': 'opts',
+    'model': clearModel ? null : (model ?? chat.model),
+    'effort': effort == '' ? null : (effort ?? chat.effort),
+    'mode': mode == '' ? null : (mode ?? chat.mode),
+  });
+}
+
+/// 系統原生的彈出選單；回傳選到第幾個（沒選 = -1）
+Future<int> popMenu(List<String> items, Offset at, {int checked = -1}) async {
+  final r = await _native.invokeMethod('menu', {'items': items, 'x': at.dx, 'y': at.dy, 'checked': checked});
+  return r as int? ?? -1;
+}
+
 void send(String text) {
   final t = text.trim();
-  if (t.isEmpty || chat.busy) return;
+  if ((t.isEmpty && chat.files.isEmpty) || chat.busy) return;
+  final files = List<String>.from(chat.files);
+  chat.files.clear();
   if (chat.title.isEmpty) chat.title = t.split('\n').first;
   final wasOpen = chat.opened;
   chat.opened = true;
-  chat.msgs.add(Msg('user', [Part.text(t)]));
+  final shown = files.isEmpty ? t : '$t\n\n${files.map((f) => '📎 ${_base(f)}').join('\n')}'.trim();
+  chat.msgs.add(Msg('user', [Part.text(shown)]));
   chat.busy = true;
   chat.notify();
   if (!wasOpen) _pushTitle();
-  Bridge.send({'cmd': 'send', 'text': t});
+  Bridge.send({'cmd': 'send', 'text': t.isEmpty ? '請看附件' : t, 'files': files});
 }
 
 /// 重新產生：把最後一句再問一次
@@ -360,7 +412,18 @@ class _PaneState extends State<_Pane> {
   }
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
+  Widget build(BuildContext context) => DropTarget(
+        // 檔案拖進來就變成附件
+        onDragDone: (d) {
+          for (final f in d.files) {
+            if (!chat.files.contains(f.path)) chat.files.add(f.path);
+          }
+          chat.notify();
+        },
+        child: _body(),
+      );
+
+  Widget _body() => ColoredBox(
         color: _C.bg,
         child: Column(children: [
           Expanded(
@@ -501,7 +564,10 @@ class _PaneState extends State<_Pane> {
   Widget _assistantView(Msg m, {bool last = false}) => _Hover(
         builder: (hover) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           for (final x in m.parts)
-            Padding(padding: const EdgeInsets.only(bottom: 6), child: x.type == 'tool' ? _tool(x) : _md(x.text)),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: switch (x.type) { 'tool' => _tool(x), 'ask' => _ask(x), _ => _md(x.text) },
+            ),
           SizedBox(
             height: 26,
             child: Opacity(
@@ -670,59 +736,199 @@ class _PaneState extends State<_Pane> {
     return TextSpan(style: base, children: spans);
   }
 
-  // ── 輸入區 ──
+  // ── 權限詢問 ──
+
+  Widget _ask(Part x) {
+    final v = _verbs[x.name];
+    final inp = x.input is Map ? x.input as Map : const {};
+    final detail = switch (x.name) {
+      'Bash' => '${inp['command'] ?? ''}',
+      'Write' || 'Read' || 'Edit' || 'MultiEdit' => '${inp['file_path'] ?? ''}',
+      'WebFetch' => '${inp['url'] ?? ''}',
+      _ => inp.entries.map((e) => '${e.key}: ${e.value}').join('\n'),
+    };
+    final verb = v?.$1 ?? x.name;
+    final done = x.answer != null;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      decoration: BoxDecoration(
+        color: _C.d ? const Color(0xff262628) : const Color(0xfff6f6f7),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: done ? _C.line : _C.blue.withValues(alpha: .5)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(v?.$2 ?? Icons.shield_outlined, size: 16, color: done ? _C.dim : _C.blue),
+          const SizedBox(width: 8),
+          Expanded(child: Text('AI 想要$verb', style: _s(13, w: FontWeight.w600))),
+          if (done)
+            Text(switch (x.answer) { 'deny' => '已拒絕', 'expired' => '已取消', 'always' => '這次對話都允許', _ => '已允許' },
+                style: _s(12, c: _C.dim)),
+        ]),
+        if (detail.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(color: _C.code, borderRadius: BorderRadius.circular(8)),
+            child: Text(detail.length > 2000 ? '${detail.substring(0, 2000)}…' : detail, style: _m(12.5, _C.ink)),
+          ),
+        ],
+        if (!done) ...[
+          const SizedBox(height: 10),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            _pill('拒絕', () => answer(x, 'deny')),
+            const SizedBox(width: 8),
+            _pill('這次對話都允許', () => answer(x, 'always')),
+            const SizedBox(width: 8),
+            _pill('允許', () => answer(x, 'allow'), primary: true),
+          ]),
+        ],
+      ]),
+    );
+  }
+
+  Widget _pill(String s, VoidCallback onTap, {bool primary = false}) => GestureDetector(
+        onTap: onTap,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+            decoration: BoxDecoration(color: primary ? _C.blue : _C.bubble, borderRadius: BorderRadius.circular(99)),
+            child: Text(s, style: _s(13, c: primary ? Colors.white : _C.ink, w: FontWeight.w500, h: 1.3)),
+          ),
+        ),
+      );
+
+  // ── 輸入區：＋附件、文字、麥克風、送出；下面一排模型／思考強度／權限模式 ──
 
   void _submit() {
     if (chat.busy) return;
     final t = input.text;
-    if (t.trim().isEmpty) return;
+    if (t.trim().isEmpty && chat.files.isEmpty) return;
     input.clear();
     _bottom();
     send(t);
   }
 
+  Future<void> _pick() async {
+    final r = await _native.invokeMethod('pickFiles');
+    if (r is List) {
+      chat.files.addAll(r.cast<String>().where((f) => !chat.files.contains(f)));
+      chat.notify();
+    }
+  }
+
+  static const _models = [('預設模型', null), ('Opus', 'opus'), ('Sonnet', 'sonnet'), ('Haiku', 'haiku'), ('Fable', 'fable')];
+  static const _efforts = [('預設', null), ('低', 'low'), ('中', 'medium'), ('高', 'high'), ('很高', 'xhigh'), ('最高', 'max')];
+  static const _modes = [
+    ('照 Claude Code 設定', null),
+    ('每次詢問', 'manual'),
+    ('自動接受修改', 'acceptEdits'),
+    ('規劃模式', 'plan'),
+    ('自動判斷', 'auto'),
+  ];
+
+  String _label(List<(String, String?)> list, String? v, String fallback) =>
+      list.firstWhere((e) => e.$2 == v, orElse: () => (v ?? fallback, v)).$1;
+
+  Widget _opt(String text, List<(String, String?)> list, String? cur, void Function(String?) pick) => Builder(
+        builder: (ctx) => GestureDetector(
+          onTapDown: (d) async {
+            final i = await popMenu([for (final e in list) e.$1], d.globalPosition, checked: list.indexWhere((e) => e.$2 == cur));
+            if (i >= 0) pick(list[i].$2);
+          },
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(text, style: _s(12, c: _C.dim, h: 1.2)),
+                Icon(Icons.expand_more, size: 13, color: _C.faint),
+              ]),
+            ),
+          ),
+        ),
+      );
+
   Widget _input() => Padding(
-        padding: const EdgeInsets.fromLTRB(32, 0, 32, 12),
+        padding: const EdgeInsets.fromLTRB(32, 0, 32, 10),
         child: _w(Column(children: [
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
               child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 4, 10, 4),
-                constraints: const BoxConstraints(minHeight: 44),
+                padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+                constraints: const BoxConstraints(minHeight: 46),
                 decoration: BoxDecoration(
                   color: _C.field,
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(23),
                   border: Border.all(color: _C.line),
                   boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: _C.d ? .3 : .06), blurRadius: 12, offset: const Offset(0, 3))],
                 ),
-                child: Focus(
-                  onKeyEvent: (n, e) {
-                    // Enter 送出，Shift+Enter 換行；輸入法還在選字時不送
-                    if (e is KeyDownEvent &&
-                        e.logicalKey == LogicalKeyboardKey.enter &&
-                        !HardwareKeyboard.instance.isShiftPressed &&
-                        !input.value.composing.isValid) {
-                      _submit();
-                      return KeyEventResult.handled;
-                    }
-                    return KeyEventResult.ignored;
-                  },
-                  child: TextField(
-                    controller: input,
-                    focusNode: focus,
-                    autofocus: true,
-                    minLines: 1,
-                    maxLines: 8,
-                    style: _s(14, h: 1.4),
-                    decoration: InputDecoration(
-                      isCollapsed: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                      border: InputBorder.none,
-                      hintText: '傳訊息給 Claude Code…',
-                      hintStyle: _s(14, c: _C.faint, h: 1.4),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  if (chat.files.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
+                      child: Wrap(spacing: 6, runSpacing: 6, children: [
+                        for (final f in chat.files)
+                          Container(
+                            padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+                            decoration: BoxDecoration(color: _C.bubble, borderRadius: BorderRadius.circular(99)),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.attach_file, size: 13, color: _C.dim),
+                              const SizedBox(width: 4),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 220),
+                                child: Text(_base(f), style: _s(12, h: 1.2), overflow: TextOverflow.ellipsis),
+                              ),
+                              _act(Icons.close, '移除', () {
+                                chat.files.remove(f);
+                                chat.notify();
+                              }),
+                            ]),
+                          ),
+                      ]),
                     ),
-                  ),
-                ),
+                  Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    _circle(Icons.add, '加入檔案或圖片', _pick),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Focus(
+                        onKeyEvent: (n, e) {
+                          // Enter 送出，Shift+Enter 換行；輸入法還在選字時不送
+                          if (e is KeyDownEvent &&
+                              e.logicalKey == LogicalKeyboardKey.enter &&
+                              !HardwareKeyboard.instance.isShiftPressed &&
+                              !input.value.composing.isValid) {
+                            _submit();
+                            return KeyEventResult.handled;
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        child: TextField(
+                          controller: input,
+                          focusNode: focus,
+                          autofocus: true,
+                          minLines: 1,
+                          maxLines: 8,
+                          style: _s(14, h: 1.4),
+                          decoration: InputDecoration(
+                            isCollapsed: true,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                            border: InputBorder.none,
+                            hintText: '傳訊息給 Claude Code…',
+                            hintStyle: _s(14, c: _C.faint, h: 1.4),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    _circle(Icons.mic_none, '語音輸入（系統聽寫）', () {
+                      focus.requestFocus();
+                      _native.invokeMethod('dictate');
+                    }),
+                  ]),
+                ]),
               ),
             ),
             const SizedBox(width: 10),
@@ -731,17 +937,40 @@ class _PaneState extends State<_Pane> {
               child: MouseRegion(
                 cursor: SystemMouseCursors.click,
                 child: Container(
-                  width: 44,
-                  height: 44,
+                  width: 46,
+                  height: 46,
                   decoration: BoxDecoration(color: chat.busy ? _C.bubble : _C.blue, shape: BoxShape.circle),
                   child: Icon(chat.busy ? Icons.stop_rounded : Icons.arrow_upward, size: 22, color: chat.busy ? _C.ink : Colors.white),
                 ),
               ),
             ),
           ]),
-          const SizedBox(height: 8),
-          Text('AI 可能會出錯，重要的內容請自己再確認。', style: _s(11, c: _C.faint)),
+          const SizedBox(height: 6),
+          Row(children: [
+            const SizedBox(width: 8),
+            Expanded(child: Text('AI 可能會出錯，重要的內容請自己再確認。', style: _s(11, c: _C.faint), overflow: TextOverflow.ellipsis)),
+            _opt(_label(_models, chat.model, '預設模型'), _models, chat.model, (v) => setOpts(model: v, clearModel: v == null)),
+            _opt('思考：${_label(_efforts, chat.effort, '預設')}', _efforts, chat.effort, (v) => setOpts(effort: v ?? '')),
+            _opt(_label(_modes, chat.mode, '照 Claude Code 設定'), _modes, chat.mode, (v) => setOpts(mode: v ?? '')),
+            const SizedBox(width: 56),
+          ]),
         ])),
+      );
+
+  Widget _circle(IconData ic, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: GestureDetector(
+          onTap: onTap,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(color: _C.bubble, shape: BoxShape.circle),
+              child: Icon(ic, size: 17, color: _C.ink),
+            ),
+          ),
+        ),
       );
 
   @override

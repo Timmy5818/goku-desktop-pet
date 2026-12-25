@@ -20,6 +20,10 @@ pub struct Prefs {
     pub pinned: Vec<String>,
     /// 自己改的對話名稱（編號 → 名稱）；不動 AI 工具自己的紀錄檔
     pub titles: BTreeMap<String, String>,
+    /// 新對話與接著聊時用的模型、思考強度、權限模式（None = Claude Code 的預設）
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub mode: Option<String>,
 }
 
 const MAX_ICON: u64 = 4 << 20;
