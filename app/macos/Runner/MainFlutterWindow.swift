@@ -220,7 +220,11 @@ class NativeSwitchView: NSView {
 final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDelegate {
   private weak var window: NSWindow?
   private let side = ChatSidebar()
-  private lazy var dictation = Dictation { [weak self] m in self?.ch.invokeMethod("dictation", arguments: m) }
+  private lazy var dictation: Dictation = {
+    let d = Dictation { [weak self] m in self?.ch.invokeMethod("dictation", arguments: m) }
+    d.window = window
+    return d
+  }()
   private weak var sideItem: NSSplitViewItem?
   private var ch: FlutterMethodChannel!
   private weak var flutterView: NSView?
@@ -1138,6 +1142,7 @@ final class Dictation {
   private var request: SFSpeechAudioBufferRecognitionRequest?
   private var task: SFSpeechRecognitionTask?
   private var on = false
+  weak var window: NSWindow?
 
   init(send: @escaping ([String: Any]) -> Void) { self.send = send }
 
@@ -1148,14 +1153,44 @@ final class Dictation {
     send(["error": msg])
   }
 
+  /// 出問題時跳出系統的提示視窗；pane 有值時多一顆「打開系統設定」直接跳到那一頁
+  private func alert(_ title: String, _ info: String, pane: String? = nil) {
+    stop()
+    send(["on": false])
+    guard let w = window else { return send(["error": title]) }
+    let a = NSAlert()
+    a.messageText = title
+    a.informativeText = info
+    a.alertStyle = .warning
+    if pane != nil { a.addButton(withTitle: "打開系統設定") }
+    a.addButton(withTitle: pane == nil ? "好" : "取消")
+    a.beginSheetModal(for: w) { r in
+      if let p = pane, r == .alertFirstButtonReturn,
+         let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(p)") {
+        NSWorkspace.shared.open(u)
+      }
+    }
+  }
+
   private func start() {
+    // 先看有沒有麥克風，沒有就直接說
+    if AVCaptureDevice.default(for: .audio) == nil {
+      return alert("找不到麥克風", "這台電腦沒有接麥克風。接上麥克風或有麥克風的耳機後再按一次。")
+    }
+    switch SFSpeechRecognizer.authorizationStatus() {
+    case .denied, .restricted:
+      return alert("沒有語音辨識的權限", "請到「系統設定 → 隱私權與安全性 → 語音辨識」打開「筋斗雲」。", pane: "Privacy_SpeechRecognition")
+    default: break
+    }
     SFSpeechRecognizer.requestAuthorization { st in
       DispatchQueue.main.async {
         guard st == .authorized else {
-          return self.fail("沒有語音辨識的權限：到「系統設定 → 隱私權與安全性 → 語音辨識」打開筋斗雲")
+          return self.alert("沒有語音辨識的權限", "請到「系統設定 → 隱私權與安全性 → 語音辨識」打開「筋斗雲」。", pane: "Privacy_SpeechRecognition")
         }
         AVCaptureDevice.requestAccess(for: .audio) { ok in
-          DispatchQueue.main.async { ok ? self.begin() : self.fail("沒有麥克風的權限：到「系統設定 → 隱私權與安全性 → 麥克風」打開筋斗雲") }
+          DispatchQueue.main.async {
+            ok ? self.begin() : self.alert("沒有麥克風的權限", "請到「系統設定 → 隱私權與安全性 → 麥克風」打開「筋斗雲」。", pane: "Privacy_Microphone")
+          }
         }
       }
     }
@@ -1164,18 +1199,18 @@ final class Dictation {
   private func begin() {
     let pref = Locale.preferredLanguages.first ?? "zh-TW"
     let rec = SFSpeechRecognizer(locale: Locale(identifier: pref)) ?? SFSpeechRecognizer(locale: Locale(identifier: "zh-TW"))
-    guard let rec = rec, rec.isAvailable else { return fail("現在不能用語音辨識（可能沒有網路）") }
+    guard let rec = rec, rec.isAvailable else { return alert("現在不能用語音辨識", "可能是沒有網路，或這個語言不支援。") }
     let req = SFSpeechAudioBufferRecognitionRequest()
     req.shouldReportPartialResults = true
     if rec.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
     request = req
     let input = engine.inputNode
     let fmt = input.outputFormat(forBus: 0)
-    guard fmt.channelCount > 0 else { return fail("找不到麥克風") }
+    guard fmt.channelCount > 0 else { return alert("找不到麥克風", "這台電腦沒有接麥克風。接上麥克風或有麥克風的耳機後再按一次。") }
     input.removeTap(onBus: 0)
     input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { [weak req] buf, _ in req?.append(buf) }
     engine.prepare()
-    do { try engine.start() } catch { return fail("麥克風打不開：\(error.localizedDescription)") }
+    do { try engine.start() } catch { return alert("麥克風打不開", error.localizedDescription) }
     on = true
     send(["on": true])
     task = rec.recognitionTask(with: req) { [weak self] r, err in
