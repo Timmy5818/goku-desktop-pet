@@ -238,6 +238,8 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
         self?.setTitle(a["text"] as? String ?? "", editable: a["editable"] as? Bool ?? false)
       } else if call.method == "menu", let a = call.arguments as? [String: Any] {
         return self?.popMenu(a, result) ?? result(-1)
+      } else if call.method == "chrome", let picking = call.arguments as? Bool {
+        self?.chrome(picking)
       } else if call.method == "pickFolder" {
         return self?.pickFolder(result) ?? result(nil)
       } else if call.method == "pickFiles" {
@@ -364,6 +366,14 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
   @objc private func menuPicked(_ it: NSMenuItem) {
     menuResult?(it.tag)
     menuResult = nil
+  }
+
+  /// 開新對話（選 AI）時，右上角的搜尋和選單先藏起來
+  private func chrome(_ picking: Bool) {
+    guard let tb = window?.toolbar else { return }
+    for it in tb.items where it.itemIdentifier == ID.find || it.itemIdentifier == ID.more {
+      if #available(macOS 15.0, *) { it.isHidden = picking }
+    }
   }
 
   private func pickFolder(_ result: @escaping FlutterResult) {
@@ -555,7 +565,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
       titleField.target = self
       titleField.action = #selector(titleDone)
       titleField.translatesAutoresizingMaskIntoConstraints = false
-      titleField.widthAnchor.constraint(lessThanOrEqualToConstant: 420).isActive = true
+      titleField.widthAnchor.constraint(lessThanOrEqualToConstant: 280).isActive = true
       titleField.widthAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
       it.view = titleField
       it.label = "標題"
@@ -1033,6 +1043,7 @@ class GlassButtonView: NSView {
     b.imagePosition = .imageOnly
     if #available(macOS 26.0, *) {
       b.bezelStyle = .glass
+      b.borderShape = .circle
     } else {
       b.bezelStyle = .circular
     }
@@ -1045,7 +1056,8 @@ class GlassButtonView: NSView {
     NSLayoutConstraint.activate([
       b.centerXAnchor.constraint(equalTo: centerXAnchor),
       b.centerYAnchor.constraint(equalTo: centerYAnchor),
-      b.widthAnchor.constraint(equalTo: b.heightAnchor),
+      b.widthAnchor.constraint(equalToConstant: 36),
+      b.heightAnchor.constraint(equalToConstant: 36),
     ])
     apply(args)
     ch.setMethodCallHandler { [weak self] call, result in

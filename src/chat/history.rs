@@ -87,7 +87,7 @@ pub fn summarize_lines(id: String, time: i64, lines: impl Iterator<Item = String
         }
     }
     let title = custom.or(title)?;
-    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title: String = strip_paste(&title).split_whitespace().collect::<Vec<_>>().join(" ");
     Some(Item {
         id,
         title: title.chars().take(120).collect(),
@@ -210,6 +210,28 @@ pub fn load_lines(lines: impl Iterator<Item = String>) -> Vec<Value> {
     out
 }
 
+/// 標題裡不要出現貼上的原文標籤：<pasted_content …>…</pasted_content …> 換成「〔貼上的內容〕」
+pub fn strip_paste(t: &str) -> String {
+    let mut out = String::new();
+    let mut rest = t;
+    while let Some(i) = rest.find("<pasted_content") {
+        out.push_str(&rest[..i]);
+        out.push_str("〔貼上的內容〕");
+        rest = &rest[i..];
+        match rest.find("</pasted_content") {
+            Some(j) => {
+                rest = &rest[j..];
+                rest = rest.find('>').map_or("", |k| &rest[k + 1..]);
+            }
+            None => {
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_owned()
+}
+
 /// 一則 AI 訊息用掉的上下文：輸入＋快取讀取＋快取寫入
 pub fn usage(msg: &Value) -> Option<u64> {
     let u = msg.get("usage")?;
@@ -237,6 +259,13 @@ fn ms(t: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strips_pasted_blocks() {
+        assert_eq!(strip_paste("看這個 <pasted_content id=\"a\">很長\n內容</pasted_content id=\"a\"> 謝謝"), "看這個 〔貼上的內容〕 謝謝");
+        assert_eq!(strip_paste("<pasted_content id=x>沒結尾"), "〔貼上的內容〕");
+        assert_eq!(strip_paste("普通"), "普通");
+    }
 
     #[test]
     fn reads_saved_sessions() {

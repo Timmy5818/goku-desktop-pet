@@ -823,7 +823,19 @@ class _PaneState extends State<_Pane> {
         if (chat.gitOpen) SizedBox(width: 340, child: _GitPanel(copy: _copy, act: _act)),
       ]);
 
-  Widget _main() => ColoredBox(
+  bool? _chromePicking;
+
+  Widget _main() {
+    // 選 AI 的畫面不需要右上角的搜尋和選單
+    final p = chat.picking && chat.msgs.isEmpty;
+    if (nativeUi && p != _chromePicking) {
+      _chromePicking = p;
+      _call('chrome', p);
+    }
+    return _mainView();
+  }
+
+  Widget _mainView() => ColoredBox(
         color: _C.bg,
         child: Column(children: [
           Expanded(
