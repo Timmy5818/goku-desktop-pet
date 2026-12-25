@@ -41,7 +41,25 @@ enum Cmd {
         source: String,
         collapsed: bool,
     },
+    /// 往上捲時要更早的訊息：目前最舊一則的位置
+    Older {
+        before: usize,
+    },
+    Pin {
+        id: String,
+        on: bool,
+    },
+    Retitle {
+        id: String,
+        title: String,
+    },
+    Delete {
+        id: String,
+    },
 }
+
+/// 打開對話時先給最後幾則，往上捲再慢慢給，長對話也不會一次吃掉大量記憶體
+const PAGE: usize = 30;
 
 enum Event {
     Ui(Option<Cmd>),
@@ -100,6 +118,8 @@ impl Drop for Ui {
 /// 目前打開的對話
 struct Cur {
     id: Option<String>,
+    /// 舊對話的全部訊息（只在管家這邊；畫面一次拿一頁）
+    msgs: Vec<Value>,
     cwd: PathBuf,
     run: Option<claude::Run>,
     round: u64,
@@ -118,7 +138,21 @@ struct Chat {
 impl Chat {
     /// 側欄：依來源分組。目前只有本機 Claude Code，之後加 VPS、agy…
     fn sessions(&mut self) {
-        let list = self.root.as_deref().map(history::list).unwrap_or_default();
+        let mut list = self.root.as_deref().map(history::list).unwrap_or_default();
+        for it in &mut list {
+            if let Some(t) = self.prefs.titles.get(&it.id) {
+                it.title = t.clone();
+            }
+        }
+        let pinned = self.prefs.pinned.clone();
+        let list: Vec<Value> = list
+            .into_iter()
+            .map(|it| {
+                let mut v = json!(it);
+                v["pinned"] = json!(pinned.contains(&it.id));
+                v
+            })
+            .collect();
         let id = "local-claude";
         let p = self.prefs.source(id).clone();
         let src = json!({
@@ -170,12 +204,17 @@ impl Chat {
                     &json!({"claude": claude::bin().is_some(), "home": home}),
                 );
                 self.sessions();
+                // 開發用：KINTOUN_CHAT_OPEN=編號 直接打開那個對話
+                if let Ok(id) = std::env::var("KINTOUN_CHAT_OPEN") {
+                    self.cmd(Cmd::Open { id });
+                }
                 // 開發用：KINTOUN_CHAT_TEST="資料夾|訊息" 會在那個資料夾開新對話並送出
                 if let Ok(t) = std::env::var("KINTOUN_CHAT_TEST")
                     && let Some((dir, text)) = t.split_once('|')
                 {
                     self.cur = Cur {
                         id: None,
+                        msgs: vec![],
                         cwd: dir.into(),
                         run: None,
                         round: 0,
@@ -188,20 +227,75 @@ impl Chat {
                 self.stop();
                 let file = self.root.as_deref().and_then(|r| history::find(r, &id));
                 let Some(file) = file else { return };
-                let item = history::summarize(&file);
-                let msgs = history::load(&file);
-                if let Some(it) = &item {
-                    self.cur = Cur {
-                        id: Some(id.clone()),
-                        cwd: PathBuf::from(&it.cwd),
-                        run: None,
-                        round: 0,
-                    };
+                let mut item = history::summarize(&file);
+                if let (Some(it), Some(t)) = (&mut item, self.prefs.titles.get(&id)) {
+                    it.title = t.clone();
                 }
+                let msgs = history::load(&file);
+                let start = msgs.len().saturating_sub(PAGE);
+                let page = msgs[start..].to_vec();
+                self.cur = Cur {
+                    id: Some(id.clone()),
+                    msgs,
+                    cwd: item
+                        .as_ref()
+                        .map(|it| PathBuf::from(&it.cwd))
+                        .unwrap_or_default(),
+                    run: None,
+                    round: 0,
+                };
                 self.ui.call(
                     "history",
-                    &json!({"id": id, "item": item, "messages": msgs}),
+                    &json!({"id": id, "item": item, "start": start, "messages": page}),
                 );
+            }
+            Cmd::Older { before } => {
+                let end = before.min(self.cur.msgs.len());
+                let start = end.saturating_sub(PAGE);
+                let page = self.cur.msgs[start..end].to_vec();
+                self.ui.call(
+                    "older",
+                    &json!({"id": self.cur.id, "start": start, "messages": page}),
+                );
+            }
+            Cmd::Pin { id, on } => {
+                self.prefs.pinned.retain(|x| x != &id);
+                if on {
+                    self.prefs.pinned.insert(0, id);
+                }
+                self.prefs.save();
+                self.sessions();
+            }
+            Cmd::Retitle { id, title } => {
+                let t: String = title.trim().chars().take(120).collect();
+                if t.is_empty() {
+                    self.prefs.titles.remove(&id);
+                } else {
+                    self.prefs.titles.insert(id, t);
+                }
+                self.prefs.save();
+                self.sessions();
+            }
+            Cmd::Delete { id } => {
+                if let Some(f) = self.root.as_deref().and_then(|r| history::find(r, &id)) {
+                    if self.cur.id.as_deref() == Some(id.as_str()) {
+                        self.stop();
+                        self.cur.id = None;
+                        self.cur.msgs.clear();
+                        self.ui.call(
+                            "history",
+                            &json!({"id": null, "cwd": self.cur.cwd, "messages": []}),
+                        );
+                    }
+                    // 移到垃圾桶，不直接刪
+                    if let Err(e) = trash::delete(&f) {
+                        self.ui.call("toast", &json!(format!("刪不掉：{e}")));
+                    }
+                    self.prefs.pinned.retain(|x| x != &id);
+                    self.prefs.titles.remove(&id);
+                    self.prefs.save();
+                }
+                self.sessions();
             }
             Cmd::New => {
                 self.stop();
@@ -212,6 +306,7 @@ impl Chat {
                 };
                 self.cur = Cur {
                     id: None,
+                    msgs: vec![],
                     cwd,
                     run: None,
                     round: 0,
@@ -303,6 +398,7 @@ pub fn run() {
         prefs: prefs::Prefs::load(),
         cur: Cur {
             id: None,
+            msgs: vec![],
             cwd: dirs::home_dir().unwrap_or_default(),
             run: None,
             round: 0,

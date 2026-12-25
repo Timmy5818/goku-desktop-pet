@@ -229,6 +229,8 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
     ch.setMethodCallHandler { [weak self] call, result in
       if call.method == "sessions", let a = call.arguments as? [String: Any] {
         self?.side.set(a["sources"] as? [[String: Any]] ?? [], sel: a["sel"] as? String)
+      } else if call.method == "title", let a = call.arguments as? [String: Any] {
+        self?.setTitle(a["text"] as? String ?? "", editable: a["editable"] as? Bool ?? false)
       }
       result(nil)
     }
@@ -252,6 +254,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
     tb.delegate = self
     tb.displayMode = .iconOnly
     tb.allowsUserCustomization = false
+    if #available(macOS 13.0, *) { tb.centeredItemIdentifiers = [ID.title] }
     window.toolbar = tb
     window.setContentSize(NSSize(width: 1120, height: 740))
     window.contentMinSize = NSSize(width: 760, height: 480)
@@ -264,6 +267,44 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
   }
 
   @objc private func noop() {}
+  @objc private func regen() { ch.invokeMethod("regen", arguments: nil) }
+  @objc private func act(_ g: NSToolbarItemGroup) {
+    if g.selectedIndex == 0 { ch.invokeMethod("deleteCur", arguments: nil) } else { ch.invokeMethod("copyAll", arguments: nil) }
+  }
+
+  // ── 標題：工具列正中間，點一下就能改 ──
+  private let titleField: NSTextField = {
+    let f = NSTextField(string: "")
+    f.isBordered = false
+    f.drawsBackground = false
+    f.focusRingType = .none
+    f.alignment = .center
+    f.font = .systemFont(ofSize: 13, weight: .semibold)
+    f.lineBreakMode = .byTruncatingTail
+    f.cell?.usesSingleLineMode = true
+    f.isEditable = false
+    return f
+  }()
+  private var titleText = ""
+
+  func setTitle(_ t: String, editable: Bool) {
+    titleText = t
+    titleField.stringValue = t
+    titleField.isEditable = editable
+    titleField.isSelectable = editable
+    titleField.toolTip = editable ? "點一下改名字" : nil
+  }
+
+  @objc private func titleDone() {
+    let t = titleField.stringValue.trimmingCharacters(in: .whitespaces)
+    if t.isEmpty { titleField.stringValue = titleText; return }
+    if t != titleText {
+      titleText = t
+      ch.invokeMethod("retitle", arguments: t)
+    }
+    window?.makeFirstResponder(nil)
+  }
+
   @objc private func newChat() {
     side.clear()
     ch.invokeMethod("new", arguments: nil)
@@ -275,10 +316,11 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
     static let again = NSToolbarItem.Identifier("again")
     static let act = NSToolbarItem.Identifier("act")
     static let more = NSToolbarItem.Identifier("more")
+    static let title = NSToolbarItem.Identifier("title")
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.flexibleSpace, .toggleSidebar, ID.list, .sidebarTrackingSeparator, ID.new, .flexibleSpace, ID.again, ID.act, ID.more]
+    [.flexibleSpace, .toggleSidebar, ID.list, .sidebarTrackingSeparator, ID.new, .flexibleSpace, ID.title, .flexibleSpace, ID.again, ID.act, ID.more]
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -311,14 +353,14 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
     case ID.again:
       let it = NSToolbarItem(itemIdentifier: id)
       it.target = self
-      it.action = #selector(noop)
+      it.action = #selector(regen)
       it.title = "重新產生"
       it.label = "重新產生"
       it.isBordered = true
       return it
     case ID.act:
-      let g = NSToolbarItemGroup(itemIdentifier: id, images: [img("trash", "刪除")!, img("square.and.arrow.up", "分享")!],
-                                 selectionMode: .momentary, labels: ["刪除", "分享"], target: self, action: #selector(noop))
+      let g = NSToolbarItemGroup(itemIdentifier: id, images: [img("trash", "刪除")!, img("doc.on.doc", "複製整段對話")!],
+                                 selectionMode: .momentary, labels: ["刪除", "複製整段對話"], target: self, action: #selector(act(_:)))
       return g
     case ID.more:
       let it = NSMenuToolbarItem(itemIdentifier: id)
@@ -326,6 +368,16 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate {
       it.label = "更多"
       it.showsIndicator = false
       it.menu = menu(["重新命名", "匯出成 Markdown", "-", "在 Finder 中顯示專案", "Git 面板"])
+      return it
+    case ID.title:
+      let it = NSToolbarItem(itemIdentifier: id)
+      titleField.target = self
+      titleField.action = #selector(titleDone)
+      titleField.translatesAutoresizingMaskIntoConstraints = false
+      titleField.widthAnchor.constraint(lessThanOrEqualToConstant: 420).isActive = true
+      titleField.widthAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
+      it.view = titleField
+      it.label = "標題"
       return it
     default:
       return NSToolbarItem(itemIdentifier: id)
@@ -342,6 +394,7 @@ final class SideNode: NSObject {
   let date: String
   let symbol: String
   let image: String?
+  var pinned = false
   var children: [SideNode] = []
   init(_ kind: Kind, key: String, title: String, date: String = "", symbol: String = "", image: String? = nil) {
     self.kind = kind; self.key = key; self.title = title; self.date = date; self.symbol = symbol; self.image = image
@@ -361,6 +414,9 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     let root = NSView()
     let search = NSSearchField()
     search.placeholderString = "搜尋對話"
+    search.sendsSearchStringImmediately = true
+    search.target = self
+    search.action = #selector(searched(_:))
     search.translatesAutoresizingMaskIntoConstraints = false
     root.addSubview(search)
 
@@ -398,6 +454,8 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
 
   func focus() { view.window?.makeFirstResponder(outline) }
 
+  @objc private func searched(_ f: NSSearchField) { send?("search", f.stringValue) }
+
   func clear() {
     quiet = true
     outline.deselectAll(nil)
@@ -415,7 +473,9 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
       if s["collapsed"] as? Bool == true { collapsed.insert(id) } else { collapsed.remove(id) }
       n.children = (s["rows"] as? [[String: String]] ?? []).map { r in
         if let g = r["group"] { return SideNode(.group, key: "", title: g) }
-        return SideNode(.session, key: r["key"] ?? "", title: r["title"] ?? "", date: r["date"] ?? "")
+        let x = SideNode(.session, key: r["key"] ?? "", title: r["title"] ?? "", date: r["date"] ?? "")
+        x.pinned = r["pinned"] == "1"
+        return x
       }
       return n
     }
@@ -441,12 +501,15 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
 
   func outlineView(_ o: NSOutlineView, isItemExpandable item: Any) -> Bool { (item as? SideNode)?.kind == .source }
 
+  /// 來源當成側欄的分段標題（跟 Finder 側欄一樣，滑過去才出現「隱藏／顯示」）
+  func outlineView(_ o: NSOutlineView, isGroupItem item: Any) -> Bool { (item as? SideNode)?.kind == .source }
+
   func outlineView(_ o: NSOutlineView, shouldSelectItem item: Any) -> Bool { (item as? SideNode)?.kind == .session }
 
   func outlineView(_ o: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
     switch (item as? SideNode)?.kind {
-    case .source: return 34
-    case .group: return 24
+    case .source: return 30
+    case .group: return 22
     default: return 52
     }
   }
@@ -483,35 +546,31 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
       if let p = n.image, let img = NSImage(contentsOfFile: p) {
         icon.image = img
         icon.wantsLayer = true
-        icon.layer?.cornerRadius = 4
+        icon.layer?.cornerRadius = 3
         icon.layer?.masksToBounds = true
       } else {
         icon.image = NSImage(systemSymbolName: n.symbol, accessibilityDescription: nil)
-        icon.contentTintColor = .controlAccentColor
+        icon.contentTintColor = .secondaryLabelColor
       }
       icon.imageScaling = .scaleProportionallyUpOrDown
       icon.translatesAutoresizingMaskIntoConstraints = false
-      let t = label(n.title, .systemFont(ofSize: 13, weight: .semibold))
-      let c = label("\(n.children.filter { $0.kind == .session }.count)", .systemFont(ofSize: 11), .tertiaryLabelColor)
-      for x in [icon, t, c] as [NSView] { v.addSubview(x) }
-      v.imageView = icon
+      let t = label(n.title, .systemFont(ofSize: 11, weight: .semibold), .secondaryLabelColor)
+      for x in [icon, t] as [NSView] { v.addSubview(x) }
       v.textField = t
       NSLayoutConstraint.activate([
-        icon.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
-        icon.centerYAnchor.constraint(equalTo: v.centerYAnchor),
-        icon.widthAnchor.constraint(equalToConstant: 18),
-        icon.heightAnchor.constraint(equalToConstant: 18),
-        t.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-        t.centerYAnchor.constraint(equalTo: v.centerYAnchor),
-        c.leadingAnchor.constraint(greaterThanOrEqualTo: t.trailingAnchor, constant: 6),
-        c.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
-        c.centerYAnchor.constraint(equalTo: v.centerYAnchor),
+        icon.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 2),
+        icon.centerYAnchor.constraint(equalTo: v.centerYAnchor, constant: 1),
+        icon.widthAnchor.constraint(equalToConstant: 14),
+        icon.heightAnchor.constraint(equalToConstant: 14),
+        t.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
+        t.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -40),
+        t.centerYAnchor.constraint(equalTo: v.centerYAnchor, constant: 1),
       ])
     case .group:
       let t = label(n.title, .systemFont(ofSize: 11, weight: .medium), .secondaryLabelColor)
       v.addSubview(t)
       NSLayoutConstraint.activate([
-        t.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 28),
+        t.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 10),
         t.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -8),
         t.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -3),
       ])
@@ -522,11 +581,24 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
       v.textField = t
       NSLayoutConstraint.activate([
         t.topAnchor.constraint(equalTo: v.topAnchor, constant: 8),
-        t.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 28),
-        t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
+        t.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 10),
         d.topAnchor.constraint(equalTo: t.bottomAnchor, constant: 2),
         d.leadingAnchor.constraint(equalTo: t.leadingAnchor),
       ])
+      if n.pinned {
+        let pin = NSImageView(image: NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "已釘選")!)
+        pin.contentTintColor = .tertiaryLabelColor
+        pin.symbolConfiguration = .init(pointSize: 10, weight: .regular)
+        pin.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(pin)
+        NSLayoutConstraint.activate([
+          pin.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
+          pin.centerYAnchor.constraint(equalTo: t.centerYAnchor),
+          t.trailingAnchor.constraint(equalTo: pin.leadingAnchor, constant: -4),
+        ])
+      } else {
+        t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8).isActive = true
+      }
     }
     return v
   }
@@ -538,13 +610,61 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
     let row = outline.clickedRow
-    guard row >= 0, let n = outline.item(atRow: row) as? SideNode, n.kind == .source else { menuSource = nil; return }
+    guard row >= 0, let n = outline.item(atRow: row) as? SideNode else { menuSource = nil; return }
     menuSource = n
+    if n.kind == .session {
+      for (t, a) in [(n.pinned ? "取消釘選" : "釘選", #selector(pin)), ("重新命名…", #selector(renameSession)), ("-", nil), ("刪除…", #selector(delete))] as [(String, Selector?)] {
+        if t == "-" { menu.addItem(.separator()); continue }
+        let it = NSMenuItem(title: t, action: a, keyEquivalent: "")
+        it.target = self
+        menu.addItem(it)
+      }
+      return
+    }
+    guard n.kind == .source else { return }
     for (t, a) in [("更換圖示…", #selector(pickIcon)), ("使用預設圖示", #selector(resetIcon)), ("重新命名…", #selector(rename))] {
       let it = NSMenuItem(title: t, action: a, keyEquivalent: "")
       it.target = self
       it.isEnabled = t != "使用預設圖示" || n.image != nil
       menu.addItem(it)
+    }
+  }
+
+  @objc private func pin() {
+    guard let n = menuSource else { return }
+    send?("pin", ["id": n.key, "on": !n.pinned])
+  }
+
+  @objc private func renameSession() {
+    guard let n = menuSource else { return }
+    ask("重新命名對話", n.title) { [weak self] s in self?.send?("retitleSession", ["id": n.key, "title": s]) }
+  }
+
+  @objc private func delete() {
+    guard let n = menuSource, let w = view.window else { return }
+    let a = NSAlert()
+    a.messageText = "刪除「\(n.title)」？"
+    a.informativeText = "對話紀錄會移到垃圾桶，需要時可以從垃圾桶救回來。"
+    a.addButton(withTitle: "刪除").hasDestructiveAction = true
+    a.addButton(withTitle: "取消")
+    a.beginSheetModal(for: w) { [weak self] r in
+      if r == .alertFirstButtonReturn { self?.send?("delete", n.key) }
+    }
+  }
+
+  private func ask(_ title: String, _ value: String, _ done: @escaping (String) -> Void) {
+    guard let w = view.window else { return }
+    let a = NSAlert()
+    a.messageText = title
+    a.addButton(withTitle: "好")
+    a.addButton(withTitle: "取消")
+    let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+    f.stringValue = value
+    a.accessoryView = f
+    a.window.initialFirstResponder = f
+    a.beginSheetModal(for: w) { r in
+      let s = f.stringValue.trimmingCharacters(in: .whitespaces)
+      if r == .alertFirstButtonReturn, !s.isEmpty { done(s) }
     }
   }
 
@@ -564,18 +684,7 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
   }
 
   @objc private func rename() {
-    guard let n = menuSource, let w = view.window else { return }
-    let a = NSAlert()
-    a.messageText = "重新命名"
-    a.addButton(withTitle: "好")
-    a.addButton(withTitle: "取消")
-    let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-    f.stringValue = n.title
-    a.accessoryView = f
-    a.window.initialFirstResponder = f
-    a.beginSheetModal(for: w) { [weak self] r in
-      let s = f.stringValue.trimmingCharacters(in: .whitespaces)
-      if r == .alertFirstButtonReturn, !s.isEmpty { self?.send?("rename", ["source": n.key, "name": s]) }
-    }
+    guard let n = menuSource else { return }
+    ask("重新命名", n.title) { [weak self] s in self?.send?("rename", ["source": n.key, "name": s]) }
   }
 }

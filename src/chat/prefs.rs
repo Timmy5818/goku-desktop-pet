@@ -16,6 +16,10 @@ pub struct Source {
 #[serde(default)]
 pub struct Prefs {
     pub sources: BTreeMap<String, Source>,
+    /// 釘選的對話（編號）
+    pub pinned: Vec<String>,
+    /// 自己改的對話名稱（編號 → 名稱）；不動 AI 工具自己的紀錄檔
+    pub titles: BTreeMap<String, String>,
 }
 
 const MAX_ICON: u64 = 4 << 20;

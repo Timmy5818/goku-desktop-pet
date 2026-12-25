@@ -45,10 +45,17 @@ class ChatModel extends ChangeNotifier {
   String title = '';
   String cwd = '';
   String home = '';
+  String search = '';
   bool claude = true;
   bool busy = false;
   bool opened = false;
+  /// 已經載入的第一則在整段對話裡的位置；0 = 全部載入了
+  int start = 0;
+  bool loadingOlder = false;
   final msgs = <Msg>[];
+  /// 下面輸入框要填的字（編輯舊訊息時用）
+  final draft = ValueNotifier<String?>(null);
+  final toast = ValueNotifier<String?>(null);
 
   void notify() => notifyListeners();
 }
@@ -70,20 +77,27 @@ String _when(int ms) {
   return '${d.month}月${d.day}日';
 }
 
-/// 側欄：每個來源（本機 Claude Code、VPS…）一組，組裡再依資料夾分小標題
+/// 側欄：每個來源（本機 Claude Code、VPS…）一段，段裡先放釘選的，再依資料夾分小標題
 void _pushSidebar() {
+  final q = chat.search.trim().toLowerCase();
   final out = <Map<String, dynamic>>[];
   for (final src in chat.sources) {
+    final all = (src['sessions'] as List).cast<Map>().where((s) => q.isEmpty || '${s['title']}'.toLowerCase().contains(q));
+    Map<String, String> row(Map s) =>
+        {'key': '${s['id']}', 'title': '${s['title']}', 'date': _when(s['time'] as int? ?? 0), 'pinned': s['pinned'] == true ? '1' : ''};
+    final rows = <Map<String, String>>[];
+    final pins = all.where((s) => s['pinned'] == true).toList();
+    if (pins.isNotEmpty) {
+      rows.add({'group': '已釘選'});
+      rows.addAll(pins.map(row));
+    }
     final groups = <String, List<Map>>{};
-    for (final s in (src['sessions'] as List).cast<Map>()) {
+    for (final s in all.where((s) => s['pinned'] != true)) {
       groups.putIfAbsent('${s['cwd']}', () => []).add(s);
     }
-    final rows = <Map<String, String>>[];
     for (final e in groups.entries) {
       rows.add({'group': e.key == chat.home ? '家目錄' : _base(e.key)});
-      for (final s in e.value) {
-        rows.add({'key': '${s['id']}', 'title': '${s['title']}', 'date': _when(s['time'] as int? ?? 0)});
-      }
+      rows.addAll(e.value.map(row));
     }
     out.add({
       'id': src['id'],
@@ -97,26 +111,58 @@ void _pushSidebar() {
   _native.invokeMethod('sessions', {'sources': out, 'sel': chat.id});
 }
 
+void _pushTitle() => _native.invokeMethod('title', {'text': chat.opened ? (chat.title.isEmpty ? '新對話' : chat.title) : '', 'editable': chat.id != null});
+
+Msg _msg(Map m) => Msg('${m['role']}', [for (final x in m['parts'] as List) Part.from(x as Map)]);
+
+/// 整段對話轉成 Markdown（複製用）
+String _markdown(Iterable<Msg> msgs) => msgs
+    .map((m) => '${m.role == 'user' ? '**你**' : '**AI**'}\n\n${m.parts.where((x) => x.type == 'text').map((x) => x.text).join('\n\n')}')
+    .join('\n\n---\n\n');
+
+void _copy(String s, [String note = '已複製']) {
+  Clipboard.setData(ClipboardData(text: s));
+  chat.toast.value = note;
+}
+
 void startChat() {
   // 開發用截圖：視窗被蓋住時系統會暫停重畫，強迫它畫
   if (Platform.environment['GOKU_WINSHOT'] != null) {
-    Timer.periodic(const Duration(milliseconds: 500), (_) {
-        SchedulerBinding.instance.scheduleForcedFrame();
-    });
+    Timer.periodic(const Duration(milliseconds: 500), (_) => SchedulerBinding.instance.scheduleForcedFrame());
   }
   _native.setMethodCallHandler((c) async {
+    final a = c.arguments;
     switch (c.method) {
       case 'select':
-        final id = c.arguments as String;
-        if (id != chat.id) Bridge.send({'cmd': 'open', 'id': id});
+        if (a != chat.id) Bridge.send({'cmd': 'open', 'id': a});
       case 'new':
         Bridge.send({'cmd': 'new'});
       case 'icon':
-        Bridge.send({'cmd': 'icon', 'source': c.arguments['source'], 'path': c.arguments['path']});
+        Bridge.send({'cmd': 'icon', 'source': a['source'], 'path': a['path']});
       case 'rename':
-        Bridge.send({'cmd': 'rename', 'source': c.arguments['source'], 'name': c.arguments['name']});
+        Bridge.send({'cmd': 'rename', 'source': a['source'], 'name': a['name']});
       case 'collapse':
-        Bridge.send({'cmd': 'collapse', 'source': c.arguments['source'], 'collapsed': c.arguments['collapsed']});
+        Bridge.send({'cmd': 'collapse', 'source': a['source'], 'collapsed': a['collapsed']});
+      case 'search':
+        chat.search = '$a';
+        _pushSidebar();
+      case 'pin':
+        Bridge.send({'cmd': 'pin', 'id': a['id'], 'on': a['on']});
+      case 'retitleSession':
+        Bridge.send({'cmd': 'retitle', 'id': a['id'], 'title': a['title']});
+        if (a['id'] == chat.id) chat.title = '${a['title']}';
+        _pushTitle();
+      case 'retitle':
+        if (chat.id != null) Bridge.send({'cmd': 'retitle', 'id': chat.id, 'title': a});
+        chat.title = '$a';
+      case 'delete':
+        Bridge.send({'cmd': 'delete', 'id': a});
+      case 'deleteCur':
+        if (chat.id != null) Bridge.send({'cmd': 'delete', 'id': chat.id});
+      case 'regen':
+        regenerate();
+      case 'copyAll':
+        if (chat.msgs.isNotEmpty) _copy(_markdown(chat.msgs), chat.start > 0 ? '已複製目前載入的對話' : '已複製整段對話');
     }
   });
   Bridge.on('init', (a) {
@@ -131,7 +177,9 @@ void startChat() {
   Bridge.on('history', (a) {
     chat.opened = true;
     chat.busy = false;
+    chat.loadingOlder = false;
     chat.id = a['id'] as String?;
+    chat.start = a['start'] as int? ?? 0;
     final it = a['item'] as Map?;
     chat.title = it == null ? '' : '${it['title']}';
     final first = (a['messages'] as List).cast<Map>().where((m) => m['role'] == 'user').firstOrNull;
@@ -139,13 +187,28 @@ void startChat() {
     chat.cwd = '${it?['cwd'] ?? a['cwd'] ?? ''}';
     chat.msgs
       ..clear()
-      ..addAll((a['messages'] as List).map((m) => Msg('${m['role']}', [for (final p in m['parts'] as List) Part.from(p as Map)])));
+      ..addAll((a['messages'] as List).cast<Map>().map(_msg));
     chat.notify();
     _pushSidebar();
+    _pushTitle();
   });
+  Bridge.on('older', (a) {
+    if (a['id'] != chat.id) return;
+    chat.loadingOlder = false;
+    chat.start = a['start'] as int? ?? 0;
+    chat.msgs.insertAll(0, (a['messages'] as List).cast<Map>().map(_msg));
+    chat.notify();
+  });
+  Bridge.on('toast', (a) => chat.toast.value = '$a');
   Bridge.on('ev', (e) => _onEv(e as Map));
   Bridge.start();
   Bridge.send({'cmd': 'ready'});
+}
+
+void loadOlder() {
+  if (chat.start <= 0 || chat.loadingOlder) return;
+  chat.loadingOlder = true;
+  Bridge.send({'cmd': 'older', 'before': chat.start});
 }
 
 Msg _assistant() {
@@ -156,7 +219,9 @@ Msg _assistant() {
 void _onEv(Map e) {
   switch (e['kind']) {
     case 'session':
+      final first = chat.id == null;
       chat.id = '${e['id']}';
+      if (first) _pushTitle();
     case 'text':
       final m = _assistant();
       if (m.parts.isEmpty || m.parts.last.type != 'text') m.parts.add(Part.text(''));
@@ -165,10 +230,10 @@ void _onEv(Map e) {
       _assistant().parts.add(Part.tool('${e['id']}', '${e['name']}', e['input']));
     case 'toolResult':
       for (final m in chat.msgs.reversed) {
-        for (final p in m.parts) {
-          if (p.type == 'tool' && p.id == e['id']) {
-            p.ok = e['ok'] == true;
-            p.output = '${e['output'] ?? ''}';
+        for (final x in m.parts) {
+          if (x.type == 'tool' && x.id == e['id']) {
+            x.ok = e['ok'] == true;
+            x.output = '${e['output'] ?? ''}';
           }
         }
       }
@@ -181,15 +246,24 @@ void _onEv(Map e) {
   chat.notify();
 }
 
-void _send(String text) {
+void send(String text) {
   final t = text.trim();
   if (t.isEmpty || chat.busy) return;
   if (chat.title.isEmpty) chat.title = t.split('\n').first;
+  final wasOpen = chat.opened;
   chat.opened = true;
   chat.msgs.add(Msg('user', [Part.text(t)]));
   chat.busy = true;
   chat.notify();
+  if (!wasOpen) _pushTitle();
   Bridge.send({'cmd': 'send', 'text': t});
+}
+
+/// 重新產生：把最後一句再問一次
+void regenerate() {
+  final last = chat.msgs.lastWhere((m) => m.role == 'user', orElse: () => Msg('', []));
+  if (last.parts.isEmpty) return;
+  send(last.parts.map((x) => x.text).join('\n'));
 }
 
 // ── 畫面 ──
@@ -248,79 +322,198 @@ class _PaneState extends State<_Pane> {
   final scroll = ScrollController();
   final input = TextEditingController();
   final focus = FocusNode();
-  bool stick = true;
+  bool far = false; // 離最下面很遠：顯示「到最下面」按鈕
 
   @override
   void initState() {
     super.initState();
+    // 清單是倒過來的（0 = 最下面），捲到頂端附近就載入更早的訊息
     scroll.addListener(() {
-      if (scroll.hasClients) stick = scroll.position.maxScrollExtent - scroll.offset < 80;
+      if (!scroll.hasClients) return;
+      final p = scroll.position;
+      if (p.pixels > p.maxScrollExtent - 600) loadOlder();
+      final f = p.pixels > 400;
+      if (f != far) setState(() => far = f);
     });
+    chat.draft.addListener(_fill);
+    chat.toast.addListener(_toast);
+  }
+
+  void _fill() {
+    final d = chat.draft.value;
+    if (d == null) return;
+    input.text = d;
+    input.selection = TextSelection.collapsed(offset: d.length);
+    focus.requestFocus();
+    chat.draft.value = null;
+  }
+
+  Timer? _toastTimer;
+  void _toast() {
+    _toastTimer?.cancel();
+    if (chat.toast.value != null) _toastTimer = Timer(const Duration(milliseconds: 1600), () => chat.toast.value = null);
+    setState(() {});
+  }
+
+  void _bottom() {
+    if (scroll.hasClients) scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (stick) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
-      });
-    }
-    return ColoredBox(
-      color: _C.bg,
-      child: Column(children: [
-        Expanded(child: chat.opened ? _list() : _empty()),
-        _input(),
-      ]),
-    );
-  }
-
-  Widget _empty() => Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(chat.claude ? '選左邊的對話接著聊，或直接打字開始新的對話' : '找不到 Claude Code，請先安裝並登入', style: _s(14, c: _C.dim)),
+  Widget build(BuildContext context) => ColoredBox(
+        color: _C.bg,
+        child: Column(children: [
+          Expanded(
+            child: Stack(children: [
+              Positioned.fill(child: chat.opened ? _list() : _empty()),
+              if (far && chat.opened)
+                Positioned(
+                  bottom: 10,
+                  left: 0,
+                  right: 0,
+                  child: Center(child: _roundBtn(Icons.arrow_downward, '到最下面', _bottom)),
+                ),
+              if (chat.toast.value != null)
+                Positioned(
+                  top: 60,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      decoration: BoxDecoration(color: _C.ink.withValues(alpha: .85), borderRadius: BorderRadius.circular(99)),
+                      child: Text(chat.toast.value!, style: _s(12.5, c: _C.bg, h: 1.3)),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+          _input(),
         ]),
       );
 
-  Widget _list() {
-    final items = <Widget>[
-      _w(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(chat.title.isEmpty ? '新對話' : chat.title, style: _s(17, w: FontWeight.w600, h: 1.3), maxLines: 2, overflow: TextOverflow.ellipsis),
-        const SizedBox(height: 4),
-        Text('Claude Code · ${_base(chat.cwd)}', style: _s(12, c: _C.dim)),
-        const SizedBox(height: 18),
-      ])),
-    ];
-    for (final m in chat.msgs) {
-      items.add(_w(m.role == 'user' ? _user(m) : _assistantView(m)));
-      items.add(const SizedBox(height: 16));
-    }
-    if (chat.busy) {
-      items.add(_w(Row(children: [
-        SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.6, color: _C.dim)),
-        const SizedBox(width: 8),
-        Text('思考中…', style: _s(13, c: _C.dim)),
-      ])));
-    }
-    return SelectionArea(
-      child: ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(32, 64, 32, 24), children: items),
-    );
-  }
-
-  Widget _user(Msg m) => Align(
-        alignment: Alignment.centerRight,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 540),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: BoxDecoration(color: _C.bubble, borderRadius: BorderRadius.circular(18)),
-            child: Text(m.parts.map((x) => x.text).join('\n'), style: _s(14)),
+  Widget _roundBtn(IconData ic, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: GestureDetector(
+          onTap: onTap,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: _C.field,
+                shape: BoxShape.circle,
+                border: Border.all(color: _C.line),
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: _C.d ? .35 : .1), blurRadius: 8, offset: const Offset(0, 2))],
+              ),
+              child: Icon(ic, size: 17, color: _C.ink),
+            ),
           ),
         ),
       );
 
-  Widget _assistantView(Msg m) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (final x in m.parts)
-          Padding(padding: const EdgeInsets.only(bottom: 6), child: x.type == 'tool' ? _tool(x) : _md(x.text)),
-      ]);
+  Widget _empty() => Center(
+        child: Text(chat.claude ? '選左邊的對話接著聊，或直接打字開始新的對話' : '找不到 Claude Code，請先安裝並登入', style: _s(14, c: _C.dim)),
+      );
+
+  /// 倒過來的清單：一打開就在最下面，往上捲才建立舊訊息的畫面
+  Widget _list() {
+    final n = chat.msgs.length;
+    final extra = chat.busy ? 1 : 0;
+    return SelectionArea(
+      child: ListView.builder(
+        controller: scroll,
+        reverse: true,
+        padding: const EdgeInsets.fromLTRB(32, 16, 32, 64),
+        itemCount: n + extra + 1,
+        itemBuilder: (context, i) {
+          if (i < extra) {
+            return _w(Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 8),
+              child: Row(children: [
+                SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.6, color: _C.dim)),
+                const SizedBox(width: 8),
+                Text('思考中…', style: _s(13, c: _C.dim)),
+              ]),
+            ));
+          }
+          final k = n - 1 - (i - extra);
+          if (k < 0) {
+            // 最上面：還有更早的就顯示載入中，全部載完就顯示資料夾
+            return _w(Padding(
+              padding: const EdgeInsets.only(bottom: 18),
+              child: chat.start > 0
+                  ? Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.6, color: _C.dim)))
+                  : Text('Claude Code · ${_base(chat.cwd)}', style: _s(12, c: _C.dim), textAlign: TextAlign.center),
+            ));
+          }
+          final m = chat.msgs[k];
+          final last = k == n - 1;
+          return _w(Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: m.role == 'user' ? _user(m) : _assistantView(m, last: last && !chat.busy),
+          ));
+        },
+      ),
+    );
+  }
+
+  Widget _act(IconData ic, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: GestureDetector(
+          onTap: onTap,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Padding(padding: const EdgeInsets.all(4), child: Icon(ic, size: 15, color: _C.dim)),
+          ),
+        ),
+      );
+
+  String _text(Msg m) => m.parts.where((x) => x.type == 'text').map((x) => x.text).join('\n\n');
+
+  Widget _user(Msg m) => _Hover(
+        builder: (hover) => Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                decoration: BoxDecoration(color: _C.bubble, borderRadius: BorderRadius.circular(18)),
+                child: Text(_text(m), style: _s(14)),
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 26,
+            child: Opacity(
+              opacity: hover ? 1 : 0,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                _act(Icons.copy_outlined, '複製', () => _copy(_text(m))),
+                _act(Icons.edit_outlined, '編輯後重新送出', () => chat.draft.value = _text(m)),
+              ]),
+            ),
+          ),
+        ]),
+      );
+
+  Widget _assistantView(Msg m, {bool last = false}) => _Hover(
+        builder: (hover) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final x in m.parts)
+            Padding(padding: const EdgeInsets.only(bottom: 6), child: x.type == 'tool' ? _tool(x) : _md(x.text)),
+          SizedBox(
+            height: 26,
+            child: Opacity(
+              opacity: hover || last ? 1 : 0,
+              child: Row(children: [
+                _act(Icons.copy_outlined, '複製', () => _copy(_text(m))),
+                if (last) _act(Icons.refresh, '重新產生', regenerate),
+              ]),
+            ),
+          ),
+        ]),
+      );
 
   // ── 工具執行過程 ──
 
@@ -383,13 +576,24 @@ class _PaneState extends State<_Pane> {
 
   String _clip(String s) => s.length > 6000 ? '${s.substring(0, 6000)}\n…（後面還有 ${s.length - 6000} 字）' : s;
 
-  Widget _box(String s, {String? lang}) => Container(
+  Widget _box(String s, {String? lang, bool copy = false}) => Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         decoration: BoxDecoration(color: _C.code, borderRadius: BorderRadius.circular(10), border: Border.all(color: _C.line)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (lang != null && lang.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(lang, style: _s(11, c: _C.dim))),
-          Text(s, style: _m(12, _C.ink)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (copy || (lang != null && lang.isNotEmpty))
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: _C.line))),
+              child: Row(children: [
+                Text(lang ?? '', style: _s(11.5, c: _C.dim, h: 1.2)),
+                const Spacer(),
+                if (copy) _act(Icons.copy_outlined, '複製程式碼', () => _copy(s)),
+              ]),
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Text(s, style: _m(12, _C.ink))),
+          ),
         ]),
       );
 
@@ -417,7 +621,7 @@ class _PaneState extends State<_Pane> {
           code.add(lines[i++]);
         }
         i++;
-        out.add(Padding(padding: const EdgeInsets.only(bottom: 8), child: _box(code.join('\n'), lang: fence.group(1))));
+        out.add(Padding(padding: const EdgeInsets.only(bottom: 8), child: _box(code.join('\n'), lang: fence.group(1), copy: true)));
         continue;
       }
       final h = RegExp(r'^(#{1,4})\s+(.*)').firstMatch(l);
@@ -473,8 +677,8 @@ class _PaneState extends State<_Pane> {
     final t = input.text;
     if (t.trim().isEmpty) return;
     input.clear();
-    stick = true;
-    _send(t);
+    _bottom();
+    send(t);
   }
 
   Widget _input() => Padding(
@@ -542,6 +746,9 @@ class _PaneState extends State<_Pane> {
 
   @override
   void dispose() {
+    chat.draft.removeListener(_fill);
+    chat.toast.removeListener(_toast);
+    _toastTimer?.cancel();
     scroll.dispose();
     input.dispose();
     focus.dispose();
@@ -549,3 +756,21 @@ class _PaneState extends State<_Pane> {
   }
 }
 
+
+/// 滑鼠移上去才顯示的東西（複製、編輯按鈕）
+class _Hover extends StatefulWidget {
+  final Widget Function(bool hover) builder;
+  const _Hover({required this.builder});
+  @override
+  State<_Hover> createState() => _HoverState();
+}
+
+class _HoverState extends State<_Hover> {
+  bool h = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        onEnter: (_) => setState(() => h = true),
+        onExit: (_) => setState(() => h = false),
+        child: widget.builder(h),
+      );
+}
