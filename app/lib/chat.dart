@@ -70,6 +70,8 @@ Future<dynamic> _call(String m, [dynamic a]) async {
     case 'dictate':
       chat.toast.value = '按 Win + H 開始語音輸入';
       return null;
+    case 'compact':
+      return const MethodChannel('goku/win').invokeMethod('fit', {'w': 460.0, 'h': 620.0, 'minW': 400.0, 'minH': 420.0, 'zoom': 1.0});
   }
   return null;
 }
@@ -413,6 +415,14 @@ void startChat() {
   });
   Bridge.on('toast', (a) => chat.toast.value = '$a');
   Bridge.on('focus', (_) => _call('focus'));
+  // 點人物打開：小視窗、收起側欄，出現在滑鼠旁邊
+  Bridge.on('compact', (on) {
+    if (!nativeUi) {
+      chat.sideHidden = on == true;
+      chat.notify();
+    }
+    if (nativeUi || Platform.isWindows) _call('compact', on == true);
+  });
   Bridge.on('git', (a) {
     chat.gitBusy = false;
     final m = a as Map;

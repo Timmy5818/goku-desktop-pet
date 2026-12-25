@@ -218,6 +218,7 @@ class NativeSwitchView: NSView {
 final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDelegate {
   private weak var window: NSWindow?
   private let side = ChatSidebar()
+  private weak var sideItem: NSSplitViewItem?
   private var ch: FlutterMethodChannel!
   private weak var flutterView: NSView?
 
@@ -245,6 +246,8 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
         NSWorkspace.shared.open(url)
       } else if call.method == "prompt", let a = call.arguments as? [String: Any] {
         return self?.side.askValue(a["title"] as? String ?? "", a["value"] as? String ?? "", result) ?? result(nil)
+      } else if call.method == "compact", let on = call.arguments as? Bool {
+        self?.compact(on)
       } else if call.method == "focus" {
         if self?.window?.isMiniaturized == true { self?.window?.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
@@ -260,6 +263,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     sItem.minimumThickness = 220
     sItem.maximumThickness = 380
     sItem.canCollapse = true
+    sideItem = sItem
     split.addSplitViewItem(sItem)
     let cItem = NSSplitViewItem(viewController: vc)
     cItem.minimumThickness = 460
@@ -289,6 +293,25 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
   }
 
   @objc private func noop() {}
+
+  /// 小視窗：收起側欄、縮小，放在滑鼠旁邊（點人物打開時，像泡泡一樣）
+  private func compact(_ on: Bool) {
+    guard let w = window else { return }
+    sideItem?.isCollapsed = on
+    guard on else { return }
+    w.contentMinSize = NSSize(width: 400, height: 420)
+    let size = NSSize(width: 460, height: 620)
+    let m = NSEvent.mouseLocation
+    let vis = (NSScreen.screens.first { NSMouseInRect(m, $0.frame, false) } ?? w.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+    var o = NSPoint(x: m.x - size.width - 20, y: m.y - size.height / 2)
+    if o.x < vis.minX { o.x = m.x + 20 }
+    o.x = min(max(o.x, vis.minX), vis.maxX - size.width)
+    o.y = min(max(o.y, vis.minY), vis.maxY - size.height)
+    // 等側欄收好再改大小，不然會被分割視窗的最小寬度撐回去
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+      w.setFrame(NSRect(origin: o, size: size), display: true, animate: false)
+    }
+  }
 
   // ── 朗讀：系統內建語音，照文字挑語言 ──
   private let voice = AVSpeechSynthesizer()

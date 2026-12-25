@@ -336,11 +336,17 @@ impl App {
 
     /// 打開聊天視窗（已經開著就叫到最前面）
     fn open_chat(&mut self) {
+        self.open_chat_at(false);
+    }
+
+    /// `mini`：點人物打開的小視窗（像泡泡一樣出現在滑鼠旁邊）
+    fn open_chat_at(&mut self, mini: bool) {
         let Ok(exe) = std::env::current_exe() else {
             return;
         };
         if let Ok(mut c) = std::process::Command::new(exe)
             .arg("--chat")
+            .arg(if mini { "mini" } else { "" })
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -619,7 +625,7 @@ impl App {
             self.check(now);
         }
         if self.comps.1 && self.config.click_chat {
-            return self.open_chat();
+            return self.open_chat_at(true);
         }
         self.say();
     }
@@ -1005,7 +1011,7 @@ fn main() {
             std::process::exit(i32::from(!failed.is_empty()));
         }
         "--settings" => return settings_window::run(true, ""),
-        "--chat" => return chat::run(),
+        "--chat" => return chat::run(arg(1) == "mini"),
         "--perm-mcp" => return chat::approve::serve(arg(1), arg(2)),
         // 開發用：沒有寵物也能打開，直接讀寫設定檔
         "--settings-alone" => return settings_window::run(false, arg(1)),

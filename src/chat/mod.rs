@@ -129,8 +129,8 @@ enum Event {
     /// 遠端的整段對話讀好了
     Loaded(String, String, Vec<Value>),
     Git(Value),
-    /// 又有人要打開聊天：把視窗叫到最前面
-    Focus,
+    /// 又有人要打開聊天：把視窗叫到最前面（true = 小視窗，從點人物來的）
+    Focus(bool),
 }
 
 struct Ui {
@@ -650,7 +650,12 @@ impl Chat {
                 self.sessions();
             }
             Event::Git(v) => self.ui.call("git", &v),
-            Event::Focus => self.ui.call("focus", &json!(null)),
+            Event::Focus(mini) => {
+                self.ui.call("focus", &json!(null));
+                if mini {
+                    self.ui.call("compact", &json!(true));
+                }
+            }
             Event::Loaded(source, id, msgs) => {
                 if self.cur.source == source
                     && self.cur.id.as_deref() == Some(id.as_str())
@@ -1150,7 +1155,7 @@ impl Chat {
 }
 
 /// 只開一個聊天視窗：已經有的話叫它到最前面，然後這次就結束
-fn single(tx: &mpsc::Sender<Event>) -> bool {
+fn single(tx: &mpsc::Sender<Event>, mini: bool) -> bool {
     use std::io::{BufRead, BufReader};
     use std::net::{Ipv4Addr, TcpListener, TcpStream};
     let file = crate::config::dir().join("chat.port");
@@ -1159,7 +1164,7 @@ fn single(tx: &mpsc::Sender<Event>) -> bool {
         .and_then(|p| p.trim().parse::<u16>().ok())
         && let Ok(mut s) = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
     {
-        let _ = writeln!(s, "kintoun-focus");
+        let _ = writeln!(s, "kintoun-focus{}", if mini { " mini" } else { "" });
         let mut r = String::new();
         if BufReader::new(s).read_line(&mut r).is_ok() && r.trim() == "ok" {
             return false;
@@ -1177,19 +1182,27 @@ fn single(tx: &mpsc::Sender<Event>) -> bool {
         for s in l.incoming().flatten() {
             let mut line = String::new();
             let Ok(c) = s.try_clone() else { continue };
-            if BufReader::new(c).read_line(&mut line).is_ok() && line.trim() == "kintoun-focus" {
+            let l = if BufReader::new(c).read_line(&mut line).is_ok() {
+                line.trim()
+            } else {
+                ""
+            };
+            if l == "kintoun-focus" || l == "kintoun-focus mini" {
                 let _ = writeln!(&s, "ok");
-                let _ = tx.send(Event::Focus);
+                let _ = tx.send(Event::Focus(l.ends_with("mini")));
             }
         }
     });
     true
 }
 
-pub fn run() {
+pub fn run(mini: bool) {
     let (tx, rx) = mpsc::channel();
-    if !single(&tx) {
+    if !single(&tx, mini) {
         return;
+    }
+    if mini {
+        let _ = tx.send(Event::Focus(true)); // 畫面準備好後縮成小視窗
     }
     let ui = match Ui::open(tx.clone()) {
         Ok(u) => u,
