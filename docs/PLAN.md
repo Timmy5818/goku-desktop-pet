@@ -136,6 +136,15 @@ Rust 端寫三種接法，各家輸出先轉成同一種內部格式，畫面只
 
 ---
 
+## 暫緩：匯入 Live2D 角色（2026-12-25 使用者決定先跳過）
+
+- 讓使用者匯入任意 Live2D 模型的 App，Live2D 歸類為「擴充型應用程式（Expandable Application）」：就算是個人免費作品，發布前也要送審並簽專門的發布授權。
+- Cubism Core 是專有授權，不能放進公開的儲存庫。
+- 之後要做的話，兩個方向：
+  1. 不用 Live2D 程式庫：使用者用已授權的工具把角色錄成透明影片，筋斗雲支援匯入透明影片（.mov／.webm）。
+  2. App 內即時顯示 `.model3.json`：先向 Live2D 申請擴充型應用的審核與授權；Core 讓使用者自己下載。
+- 參考：https://www.live2d.com/en/sdk/license/
+
 ## 待決定
 
 - [ ] Codex、Copilot 要在有安裝的電腦上實測（Claude Code、Antigravity 已實測）
