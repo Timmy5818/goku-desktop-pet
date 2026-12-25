@@ -252,6 +252,7 @@ void startChat() {
     chat.notify();
   });
   Bridge.on('toast', (a) => chat.toast.value = '$a');
+  Bridge.on('focus', (_) => _native.invokeMethod('focus'));
   Bridge.on('git', (a) {
     chat.gitBusy = false;
     final m = a as Map;

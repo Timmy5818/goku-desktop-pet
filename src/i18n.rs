@@ -94,6 +94,22 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("點一下會說話", "クリックでしゃべる", "Talk when clicked"),
     ("開機自動啟動", "ログイン時に起動", "Start at login"),
     ("設定…", "設定…", "Settings…"),
+    ("開啟聊天…", "チャットを開く…", "Open Chat…"),
+    (
+        "顯示桌面寵物",
+        "デスクトップペットを表示",
+        "Show desktop pet",
+    ),
+    (
+        "點人物打開聊天",
+        "クリックでチャットを開く",
+        "Click pet to open chat",
+    ),
+    (
+        "快捷鍵 ⌥Space 打開聊天",
+        "⌥Space でチャットを開く",
+        "⌥Space opens chat",
+    ),
     ("版本", "バージョン", "Version"),
     ("有新版本", "新しいバージョン", "Update available"),
     ("結束", "終了", "Quit"),

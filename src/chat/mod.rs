@@ -129,6 +129,8 @@ enum Event {
     /// 遠端的整段對話讀好了
     Loaded(String, String, Vec<Value>),
     Git(Value),
+    /// 又有人要打開聊天：把視窗叫到最前面
+    Focus,
 }
 
 struct Ui {
@@ -648,6 +650,7 @@ impl Chat {
                 self.sessions();
             }
             Event::Git(v) => self.ui.call("git", &v),
+            Event::Focus => self.ui.call("focus", &json!(null)),
             Event::Loaded(source, id, msgs) => {
                 if self.cur.source == source
                     && self.cur.id.as_deref() == Some(id.as_str())
@@ -1146,8 +1149,48 @@ impl Chat {
     }
 }
 
+/// 只開一個聊天視窗：已經有的話叫它到最前面，然後這次就結束
+fn single(tx: &mpsc::Sender<Event>) -> bool {
+    use std::io::{BufRead, BufReader};
+    use std::net::{Ipv4Addr, TcpListener, TcpStream};
+    let file = crate::config::dir().join("chat.port");
+    if let Some(port) = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|p| p.trim().parse::<u16>().ok())
+        && let Ok(mut s) = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+    {
+        let _ = writeln!(s, "kintoun-focus");
+        let mut r = String::new();
+        if BufReader::new(s).read_line(&mut r).is_ok() && r.trim() == "ok" {
+            return false;
+        }
+    }
+    let Ok(l) = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)) else {
+        return true;
+    };
+    if let Ok(a) = l.local_addr() {
+        let _ = std::fs::create_dir_all(crate::config::dir());
+        let _ = std::fs::write(&file, a.port().to_string());
+    }
+    let tx = tx.clone();
+    thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let mut line = String::new();
+            let Ok(c) = s.try_clone() else { continue };
+            if BufReader::new(c).read_line(&mut line).is_ok() && line.trim() == "kintoun-focus" {
+                let _ = writeln!(&s, "ok");
+                let _ = tx.send(Event::Focus);
+            }
+        }
+    });
+    true
+}
+
 pub fn run() {
     let (tx, rx) = mpsc::channel();
+    if !single(&tx) {
+        return;
+    }
     let ui = match Ui::open(tx.clone()) {
         Ok(u) => u,
         Err(e) => {

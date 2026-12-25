@@ -56,6 +56,8 @@ enum Event {
     /// None = 設定視窗關了
     Settings(Option<ToPet>),
     Update(String),
+    /// 全域快捷鍵
+    Hotkey,
 }
 
 struct Bubble {
@@ -168,6 +170,7 @@ struct App {
     update: Option<String>,
     update_at: Option<Instant>,
     ui: Option<Ui>,
+    hotkeys: Option<global_hotkey::GlobalHotKeyManager>,
 }
 
 /// 事件迴圈開始後才能建立的東西
@@ -222,6 +225,7 @@ impl App {
             update: None,
             update_at: None,
             ui: None,
+            hotkeys: None,
         }
     }
 
@@ -283,11 +287,57 @@ impl App {
             self.sync_hooks(); // 程式可能換了位置
         }
         self.relay.update(&self.config);
+        self.sync_hotkey();
         self.check(Instant::now());
         self.draw();
         let level = self.config.level;
         self.ui().surface.set_level(level);
         self.sync_menu();
+    }
+
+    /// 全域快捷鍵 ⌥Space／Alt+Space：打開聊天
+    fn sync_hotkey(&mut self) {
+        use global_hotkey::{
+            GlobalHotKeyEvent, GlobalHotKeyManager,
+            hotkey::{Code, HotKey, Modifiers},
+        };
+        let key = HotKey::new(Some(Modifiers::ALT), Code::Space);
+        if self.hotkeys.is_none() {
+            let Ok(m) = GlobalHotKeyManager::new() else {
+                return;
+            };
+            let proxy = self.proxy.clone();
+            GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
+                if e.state == global_hotkey::HotKeyState::Pressed {
+                    let _ = proxy.send_event(Event::Hotkey);
+                }
+            }));
+            self.hotkeys = Some(m);
+        }
+        if let Some(m) = &self.hotkeys {
+            let _ = m.unregister(key);
+            if self.config.hotkey && m.register(key).is_err() {
+                eprintln!("快捷鍵 ⌥Space 被別的程式用了");
+            }
+        }
+    }
+
+    /// 打開聊天視窗（已經開著就叫到最前面）
+    fn open_chat(&mut self) {
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        if let Ok(mut c) = std::process::Command::new(exe)
+            .arg("--chat")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            thread::spawn(move || {
+                let _ = c.wait(); // 不留殭屍程序
+            });
+        }
     }
 
     fn ui(&mut self) -> &mut Ui {
@@ -369,7 +419,7 @@ impl App {
 
     /// 說一句目前狀態的台詞；在背景畫，畫好才顯示
     fn say(&mut self) {
-        if !self.config.talk {
+        if !self.config.talk || !self.config.pet {
             return;
         }
         let Some(s) = self.config.active().state(&self.state) else {
@@ -444,8 +494,9 @@ impl App {
             }
         }
         self.save();
+        // 已經在跑時再打開一次（點捷徑、點程式圖示）：打開聊天
         if fs::remove_file(open_request()).is_ok() {
-            self.open_settings();
+            self.open_chat();
         }
         self.report(&f);
         self.look_for_update(now);
@@ -515,7 +566,14 @@ impl App {
         }
         let bubble = self.bubble.as_ref().map(|b| (&b.picture, alpha));
         let ui = self.ui.as_ref().expect("已啟動");
-        let (sleeping, opacity) = (self.state == "sleeping", self.config.opacity as f32 / 100.0);
+        // 關掉桌面寵物：畫成全透明（點得穿），也不再跑動畫
+        let opacity = if self.config.pet {
+            self.config.opacity as f32 / 100.0
+        } else {
+            0.0
+        };
+        let bubble = if self.config.pet { bubble } else { None };
+        let sleeping = self.state == "sleeping";
         let r = compose(
             &mut self.canvas,
             &ui.clip,
@@ -547,6 +605,9 @@ impl App {
             let now = Instant::now();
             self.awake_until = Some(now + Duration::from_secs(5)); // 被點醒一下
             self.check(now);
+        }
+        if self.config.click_chat {
+            return self.open_chat();
         }
         self.say();
     }
@@ -599,6 +660,9 @@ impl App {
         self.check(Instant::now());
         self.place(moved);
         self.save_origin();
+        if c.hotkey != old.hotkey {
+            self.sync_hotkey();
+        }
         if c.level != old.level {
             self.ui().surface.set_level(c.level);
         }
@@ -691,6 +755,10 @@ impl App {
             Action::Talk => c.talk = !c.talk,
             Action::Autostart => set_autostart(!autostart_on()),
             Action::Settings => self.open_settings(),
+            Action::Chat => self.open_chat(),
+            Action::Pet => c.pet = !c.pet,
+            Action::ClickChat => c.click_chat = !c.click_chat,
+            Action::Hotkey => c.hotkey = !c.hotkey,
             Action::Update => {
                 let _ = open::that_detached(format!("{}/releases/latest", update::REPO));
             }
@@ -722,7 +790,7 @@ impl ApplicationHandler<Event> for App {
             self.check(now);
         }
         if now >= self.next_frame {
-            let visible = self.ui().surface.visible();
+            let visible = self.ui().surface.visible() && self.config.pet;
             if visible {
                 self.ui().clip.advance();
                 self.track_mouse();
@@ -762,6 +830,7 @@ impl ApplicationHandler<Event> for App {
                 self.update = Some(v);
                 self.rebuild_menu();
             }
+            Event::Hotkey => self.open_chat(),
         }
     }
 

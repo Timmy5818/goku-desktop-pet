@@ -245,6 +245,10 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
         NSWorkspace.shared.open(url)
       } else if call.method == "prompt", let a = call.arguments as? [String: Any] {
         return self?.side.askValue(a["title"] as? String ?? "", a["value"] as? String ?? "", result) ?? result(nil)
+      } else if call.method == "focus" {
+        if self?.window?.isMiniaturized == true { self?.window?.deminiaturize(nil) }
+        NSApp.activate(ignoringOtherApps: true)
+        self?.window?.makeKeyAndOrderFront(nil)
       } else if call.method == "dictate" {
         NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
       }

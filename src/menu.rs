@@ -20,6 +20,10 @@ pub enum Action {
     Talk,
     Autostart,
     Settings,
+    Chat,
+    Pet,
+    ClickChat,
+    Hotkey,
     Update,
     Quit,
 }
@@ -46,7 +50,12 @@ impl View<'_> {
             Action::Force(f) => self.forced == f.as_deref(),
             Action::Talk => c.talk,
             Action::Autostart => self.autostart,
-            Action::Corner | Action::Settings | Action::Update | Action::Quit => false,
+            Action::Pet => c.pet,
+            Action::ClickChat => c.click_chat,
+            Action::Hotkey => c.hotkey,
+            Action::Corner | Action::Settings | Action::Chat | Action::Update | Action::Quit => {
+                false
+            }
         }
     }
 }
@@ -111,6 +120,10 @@ impl AppMenu {
         let talk = m.check(t("點一下會說話"), Action::Talk);
         let auto = m.check(t("開機自動啟動"), Action::Autostart);
         let settings = m.item(t("設定…"), Action::Settings);
+        let chat = m.item(t("開啟聊天…"), Action::Chat);
+        let pet = m.check(t("顯示桌面寵物"), Action::Pet);
+        let click_chat = m.check(t("點人物打開聊天"), Action::ClickChat);
+        let hotkey = m.check(t("快捷鍵 ⌥Space 打開聊天"), Action::Hotkey);
         let version = match update {
             Some(v) => m.item(&format!("{} {v}…", t("有新版本")), Action::Update),
             None => MenuItem::new(
@@ -121,10 +134,29 @@ impl AppMenu {
         };
         let quit = m.item(t("結束"), Action::Quit);
         let line = PredefinedMenuItem::separator;
-        let (a, b, d) = (line(), line(), line());
-        let items: [&dyn IsMenuItem; 16] = [
-            &m.head, &a, &level, &size, &right, &corner, &b, &follow, &claude, &force, &talk,
-            &auto, &d, &settings, &version, &quit,
+        let (a, b, d, e) = (line(), line(), line(), line());
+        let items: [&dyn IsMenuItem; 21] = [
+            &m.head,
+            &a,
+            &chat,
+            &pet,
+            &click_chat,
+            &hotkey,
+            &e,
+            &level,
+            &size,
+            &right,
+            &corner,
+            &b,
+            &follow,
+            &claude,
+            &force,
+            &talk,
+            &auto,
+            &d,
+            &settings,
+            &version,
+            &quit,
         ];
         m.menu.append_items(&items).expect("建立選單失敗");
         m

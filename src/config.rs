@@ -157,6 +157,12 @@ pub struct Config {
     pub next_id: u32,
     pub profile: String,
     pub profiles: Vec<Profile>,
+    /// 顯示桌面寵物；關掉就只用聊天（人物不畫、不跑動畫）
+    pub pet: bool,
+    /// 點人物打開聊天視窗（關掉時點一下是說話）
+    pub click_chat: bool,
+    /// 全域快捷鍵 ⌥Space／Alt+Space 打開聊天
+    pub hotkey: bool,
 }
 
 pub const GOKU: &str = "goku";
@@ -243,6 +249,9 @@ impl Default for Config {
             next_id: 1,
             profile: "預設".into(),
             profiles: vec![Profile::default()],
+            pet: true,
+            click_chat: false,
+            hotkey: true,
         }
     }
 }
