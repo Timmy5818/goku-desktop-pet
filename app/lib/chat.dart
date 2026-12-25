@@ -905,8 +905,8 @@ class _PaneState extends State<_Pane> {
               onTap: () => pick('${x['id']}', ''),
               child: MouseRegion(
                 cursor: SystemMouseCursors.click,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
+                // 不用動畫：畫面上有系統按鈕時，動畫有時停在第一格，框框不會跟著換
+                child: Container(
                   width: 150,
                   height: 132,
                   decoration: BoxDecoration(
