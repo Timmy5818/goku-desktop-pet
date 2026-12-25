@@ -11,6 +11,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'bridge.dart';
+import 'glass.dart';
 import 'ui.dart';
 
 const _native = MethodChannel('goku/chat');
@@ -880,39 +881,22 @@ class _PaneState extends State<_Pane> {
                   left: 0,
                   right: 0,
                   child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      decoration: BoxDecoration(color: _C.ink.withValues(alpha: .85), borderRadius: BorderRadius.circular(99)),
-                      child: Text(chat.toast.value!, style: _s(12.5, c: _C.bg, h: 1.3)),
+                    child: Glass(
+                      dark: _C.d,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                      child: Text(chat.toast.value!, style: _s(12.5, h: 1.3, w: FontWeight.w500)),
                     ),
                   ),
                 ),
             ]),
           ),
-          _input(),
+          // 一打開什麼都還沒選時不顯示輸入區；按 ＋ 或選一個對話才出現
+          if (chat.opened || chat.picking) _input(),
         ]),
       );
 
-  Widget _roundBtn(IconData ic, String tip, VoidCallback onTap) => Tooltip(
-        message: tip,
-        child: GestureDetector(
-          onTap: onTap,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: _C.field,
-                shape: BoxShape.circle,
-                border: Border.all(color: _C.line),
-                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: _C.d ? .35 : .1), blurRadius: 8, offset: const Offset(0, 2))],
-              ),
-              child: Icon(ic, size: 17, color: _C.ink),
-            ),
-          ),
-        ),
-      );
+  Widget _roundBtn(IconData ic, String tip, VoidCallback onTap) =>
+      GlassIcon(dark: _C.d, icon: ic, tip: tip, size: 34, onTap: (_) => onTap());
 
   Widget _empty() => Center(
         child: Text(chat.claude ? '選左邊的對話接著聊，或直接打字開始新的對話' : '找不到 Claude Code，請先安裝並登入', style: _s(14, c: _C.dim)),
@@ -941,17 +925,16 @@ class _PaneState extends State<_Pane> {
         const SizedBox(height: 28),
         Wrap(spacing: 14, runSpacing: 14, alignment: WrapAlignment.center, children: [
           for (final x in chat.sources)
-            GestureDetector(
-              onTap: () => pick('${x['id']}', ''),
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                // 不用動畫：畫面上有系統按鈕時，動畫有時停在第一格，框框不會跟著換
-                child: Container(
-                  width: 150,
-                  height: 132,
+            GlassTap(
+              dark: _C.d,
+              radius: 20,
+              width: 150,
+              height: 132,
+              tint: x['id'] == chat.source ? _C.blue.withValues(alpha: .22) : null,
+              onTap: (_) => pick('${x['id']}', ''),
+              child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: x['id'] == chat.source ? _C.blue.withValues(alpha: .10) : _C.bubble,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: x['id'] == chat.source ? _C.blue : Colors.transparent, width: 2),
                   ),
                   child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -962,7 +945,6 @@ class _PaneState extends State<_Pane> {
                       child: Text('${x['name']}', style: _s(13, w: FontWeight.w600), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
                     ),
                   ]),
-                ),
               ),
             ),
         ]),
@@ -1002,22 +984,13 @@ class _PaneState extends State<_Pane> {
     return Icon(sym == 'globe' ? Icons.public : Icons.memory, size: 44, color: _C.dim);
   }
 
-  Widget _chipBtn(String text, bool on, VoidCallback onTap, {String? tip}) => Tooltip(
-        message: tip ?? '',
-        child: GestureDetector(
-          onTap: onTap,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              decoration: BoxDecoration(
-                color: on ? _C.blue : _C.bubble,
-                borderRadius: BorderRadius.circular(99),
-              ),
-              child: Text(text, style: _s(13, c: on ? Colors.white : _C.ink)),
-            ),
-          ),
-        ),
+  Widget _chipBtn(String text, bool on, VoidCallback onTap, {String? tip}) => GlassTap(
+        dark: _C.d,
+        tip: tip,
+        tint: on ? _C.blue.withValues(alpha: .92) : null,
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+        onTap: (_) => onTap(),
+        child: Text(text, style: _s(13, c: on ? Colors.white : _C.ink)),
       );
 
   /// 對話中搜尋的結果：每則顯示關鍵字前後一段，關鍵字標黃
@@ -1142,16 +1115,20 @@ class _PaneState extends State<_Pane> {
           ),
           SizedBox(
             height: 38,
-            child: Opacity(
-              opacity: hover ? 1 : 0,
-              child: Container(
-                margin: const EdgeInsets.only(top: 4),
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                decoration: BoxDecoration(color: _C.bubble, borderRadius: BorderRadius.circular(99)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  _pillBtn(Icons.copy_outlined, '複製', () => _copy(_text(m))),
-                  _pillBtn(Icons.edit_outlined, '編輯後重新送出', () => chat.draft.value = _text(m)),
-                ]),
+            // 沒顯示的時候就不畫（玻璃很吃效能）
+            child: !hover ? null : Opacity(
+              opacity: 1,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Glass(
+                  dark: _C.d,
+                  tint: _C.d ? const Color(0x24ffffff) : const Color(0xfff2f2f4),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    _pillBtn(Icons.copy_outlined, '複製', () => _copy(_text(m))),
+                    _pillBtn(Icons.edit_outlined, '編輯後重新送出', () => chat.draft.value = _text(m)),
+                  ]),
+                ),
               ),
             ),
           ),
@@ -1168,20 +1145,23 @@ class _PaneState extends State<_Pane> {
           // 跟 Siri 一樣：灰色膠囊裡一排按鈕，最後一則一直顯示，其他滑過去才出現
           SizedBox(
             height: 38,
-            child: Opacity(
-              opacity: hover || last ? 1 : 0,
+            child: !(hover || last) ? null : Opacity(
+              opacity: 1,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Container(
-                  margin: const EdgeInsets.only(top: 4),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Glass(
+                  dark: _C.d,
+                  tint: _C.d ? const Color(0x24ffffff) : const Color(0xfff2f2f4),
                   padding: const EdgeInsets.symmetric(horizontal: 6),
-                  decoration: BoxDecoration(color: _C.bubble, borderRadius: BorderRadius.circular(99)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     _pillBtn(Icons.copy_outlined, '複製', () => _copy(_text(m))),
                     _pillBtn(chat.speaking == m ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
                         chat.speaking == m ? '停止朗讀' : '朗讀', () => speak(m, _text(m))),
                     if (last) _pillBtn(Icons.refresh, '重新產生', regenerate),
                   ]),
+                ),
                 ),
               ),
             ),
@@ -1510,16 +1490,12 @@ class _PaneState extends State<_Pane> {
     );
   }
 
-  Widget _pill(String s, VoidCallback onTap, {bool primary = false}) => GestureDetector(
-        onTap: onTap,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-            decoration: BoxDecoration(color: primary ? _C.blue : _C.bubble, borderRadius: BorderRadius.circular(99)),
-            child: Text(s, style: _s(13, c: primary ? Colors.white : _C.ink, w: FontWeight.w500, h: 1.3)),
-          ),
-        ),
+  Widget _pill(String s, VoidCallback onTap, {bool primary = false}) => GlassTap(
+        dark: _C.d,
+        tint: primary ? _C.blue.withValues(alpha: .92) : null,
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 6),
+        onTap: (_) => onTap(),
+        child: Text(s, style: _s(13, c: primary ? Colors.white : _C.ink, w: FontWeight.w500, h: 1.3)),
       );
 
   // ── 輸入區：＋附件、文字、麥克風、送出；下面一排模型／思考強度／權限模式 ──
@@ -1582,38 +1558,58 @@ class _PaneState extends State<_Pane> {
       );
 
   /// 打 / 開頭時，列出符合的斜線指令
-  Widget _slash() {
+  /// 斜線指令提示：目前符合的清單（沒有提示時是空的）
+  List<String> _slashList() {
     final t = input.text;
-    if (!t.startsWith('/') || t.contains(' ') || t.contains('\n') || chat.commands.isEmpty) return const SizedBox();
+    if (!t.startsWith('/') || t.contains(' ') || t.contains('\n') || chat.commands.isEmpty) return const [];
     final q = t.substring(1).toLowerCase();
     final list = chat.commands.where((c) => c.toLowerCase().contains(q)).take(8).toList();
-    if (list.isEmpty || (list.length == 1 && list.first == t.substring(1))) return const SizedBox();
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6, right: 56),
+    if (list.length == 1 && list.first == t.substring(1)) return const [];
+    return list;
+  }
+
+  /// 用鍵盤上下選到第幾個
+  int _slashAt = 0;
+
+  /// 輸入框上一次有沒有字（判斷「刪到空」用）
+  bool _hadText = false;
+
+  void _pickSlash(String c) {
+    input.text = '/$c ';
+    input.selection = TextSelection.collapsed(offset: input.text.length);
+    focus.requestFocus();
+  }
+
+  Widget _slash() {
+    final list = _slashList();
+    if (list.isEmpty) return const SizedBox();
+    if (_slashAt >= list.length) _slashAt = 0;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6, left: 46, right: 46),
+      child: Glass(
+      dark: _C.d,
+      radius: 14,
       padding: const EdgeInsets.symmetric(vertical: 4),
-      decoration: BoxDecoration(
-        color: _C.field,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _C.line),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: _C.d ? .35 : .1), blurRadius: 12, offset: const Offset(0, 3))],
-      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        for (final c in list)
+        for (final (i, c) in list.indexed)
           GestureDetector(
-            onTap: () {
-              input.text = '/$c ';
-              input.selection = TextSelection.collapsed(offset: input.text.length);
-              focus.requestFocus();
-            },
+            onTap: () => _pickSlash(c),
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-                child: Text('/$c', style: _m(12.5, _C.ink)),
+              onEnter: (_) => setState(() => _slashAt = i),
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: i == _slashAt ? _C.blue : Colors.transparent,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Text('/$c', style: _m(12.5, i == _slashAt ? Colors.white : _C.ink)),
               ),
             ),
           ),
       ]),
+    ),
     );
   }
 
@@ -1636,16 +1632,15 @@ class _PaneState extends State<_Pane> {
             GlassBtn(symbol: 'plus', icon: Icons.add, tip: '加入圖片或檔案', onTap: _pick),
             const SizedBox(width: 8),
             Expanded(
-              child: Container(
+              child: Glass(
+                dark: _C.d,
+                outline: _C.d ? const Color(0x40ffffff) : const Color(0x2e000000),
+                radius: chat.files.isEmpty && !chat.bigInput ? 20 : 16,
+                tint: _C.d ? const Color(0x24ffffff) : const Color(0xf5ffffff),
                 padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
-                constraints: const BoxConstraints(minHeight: 40),
-                decoration: BoxDecoration(
-                  color: _C.field,
-                  borderRadius: BorderRadius.circular(chat.files.isEmpty ? 20 : 16),
-                  border: Border.all(color: _C.line),
-                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: _C.d ? .3 : .05), blurRadius: 10, offset: const Offset(0, 2))],
-                ),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 32),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
                   if (chat.files.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 10, bottom: 6),
@@ -1653,6 +1648,25 @@ class _PaneState extends State<_Pane> {
                     ),
                   Focus(
                     onKeyEvent: (n, e) {
+                      // 有斜線指令提示時：上下選、Enter／Tab 選定、Esc 關掉
+                      final sl = _slashList();
+                      if (sl.isNotEmpty && (e is KeyDownEvent || e is KeyRepeatEvent) && !input.value.composing.isValid) {
+                        final k = e.logicalKey;
+                        if (k == LogicalKeyboardKey.arrowDown || k == LogicalKeyboardKey.arrowUp) {
+                          setState(() => _slashAt = (_slashAt + (k == LogicalKeyboardKey.arrowDown ? 1 : -1)) % sl.length);
+                          return KeyEventResult.handled;
+                        }
+                        if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.tab) {
+                          _pickSlash(sl[_slashAt.clamp(0, sl.length - 1)]);
+                          _slashAt = 0;
+                          return KeyEventResult.handled;
+                        }
+                        if (k == LogicalKeyboardKey.escape) {
+                          input.text = '${input.text} ';
+                          input.selection = TextSelection.collapsed(offset: input.text.length);
+                          return KeyEventResult.handled;
+                        }
+                      }
                       // Enter 送出，Shift+Enter 換行；輸入法還在選字時不送
                       if (e is KeyDownEvent &&
                           e.logicalKey == LogicalKeyboardKey.enter &&
@@ -1670,18 +1684,20 @@ class _PaneState extends State<_Pane> {
                       minLines: chat.bigInput ? null : 1,
                       maxLines: chat.bigInput ? null : 8,
                       expands: chat.bigInput,
-                      textAlignVertical: TextAlignVertical.top,
-                      style: _s(14, h: 1.4),
+                      // 一行的時候文字和提示字垂直置中；放大後從上面開始
+                      textAlignVertical: chat.bigInput ? TextAlignVertical.top : TextAlignVertical.center,
+                      style: _s(14, h: 1.4).copyWith(leadingDistribution: TextLeadingDistribution.even),
                       decoration: InputDecoration(
                         isCollapsed: true,
                         contentPadding: const EdgeInsets.symmetric(vertical: 7),
                         border: InputBorder.none,
                         hintText: '傳訊息給 ${chat.sourceName.split(' · ').last}…',
-                        hintStyle: _s(14, c: _C.faint, h: 1.4),
+                        hintStyle: _s(14, c: _C.faint, h: 1.4).copyWith(leadingDistribution: TextLeadingDistribution.even),
                       ),
                     )),
                   ),
                 ]),
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -1733,18 +1749,27 @@ class _PaneState extends State<_Pane> {
   Widget _expandable(Widget field) => ListenableBuilder(
         listenable: input,
         builder: (context, _) {
-          final lines = '\n'.allMatches(input.text).length + 1;
-          final show = chat.bigInput || lines >= 3 || input.text.length > 160;
+          // 放大鈕一直都在；放大後把字全刪掉就自動縮回
+          // 只有「本來有字、刪到空」才縮回；空的時候按放大要能放大
+          final empty = input.text.isEmpty;
+          if (chat.bigInput && empty && _hadText) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (chat.bigInput && input.text.isEmpty) {
+                chat.bigInput = false;
+                chat.notify();
+              }
+            });
+          }
+          _hadText = !empty;
           final h = MediaQuery.of(context).size.height;
           return Stack(children: [
             Padding(
-              padding: EdgeInsets.only(right: show ? 26 : 0),
+              padding: const EdgeInsets.only(right: 30),
               child: chat.bigInput ? SizedBox(height: (h * .55).clamp(200, 700), child: field) : field,
             ),
-            if (show)
-              Positioned(
-                top: 4,
-                right: -4,
+            Positioned(
+                top: 2,
+                right: 0,
                 child: _act(chat.bigInput ? Icons.close_fullscreen : Icons.open_in_full, chat.bigInput ? '縮小輸入框' : '放大輸入框', () {
                   chat.bigInput = !chat.bigInput;
                   chat.notify();
@@ -2249,23 +2274,19 @@ class _SideState extends State<_Side> {
   }
 }
 
-Widget _barBtn(IconData ic, String tip, VoidCallback onTap, {String? label}) => Tooltip(
-      message: tip,
-      child: GestureDetector(
-        onTap: onTap,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: Container(
-            height: 30,
-            padding: EdgeInsets.symmetric(horizontal: label == null ? 7 : 12),
-            margin: const EdgeInsets.symmetric(horizontal: 2),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(ic, size: 17, color: _C.ink),
-              if (label != null) ...[const SizedBox(width: 5), Text(label, style: _s(12.5, h: 1.2))],
-            ]),
-          ),
-        ),
+Widget _barBtn(IconData ic, String tip, VoidCallback onTap, {String? label}) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: GlassTap(
+        dark: _C.d,
+        tip: tip,
+        height: 32,
+        width: label == null ? 32 : null,
+        padding: EdgeInsets.symmetric(horizontal: label == null ? 0 : 12),
+        onTap: (_) => onTap(),
+        child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(ic, size: 17, color: _C.ink),
+          if (label != null) ...[const SizedBox(width: 5), Text(label, style: _s(12.5, h: 1.2))],
+        ]),
       ),
     );
 
@@ -2430,76 +2451,21 @@ class _DotsPaint extends CustomPainter {
 }
 
 
-/// Liquid Glass 圓形按鈕：macOS 用系統真正的玻璃按鈕，其他平台自己畫
-class GlassBtn extends StatefulWidget {
+/// 輸入框兩邊的 Liquid Glass 圓形按鈕（＋、麥克風、送出、停止）
+class GlassBtn extends StatelessWidget {
   final String symbol, tip;
   final IconData icon;
   final bool blue;
   final void Function(Offset) onTap;
   const GlassBtn({super.key, required this.symbol, required this.icon, required this.tip, required this.onTap, this.blue = false});
-  @override
-  State<GlassBtn> createState() => _GlassBtnState();
-}
-
-class _GlassBtnState extends State<GlassBtn> {
-  MethodChannel? _ch;
-  bool _hover = false, _down = false;
-
-  Map<String, Object> get _args => {'symbol': widget.symbol, 'tip': widget.tip, 'blue': widget.blue};
 
   @override
-  void didUpdateWidget(GlassBtn old) {
-    super.didUpdateWidget(old);
-    if (old.symbol != widget.symbol || old.blue != widget.blue) _ch?.invokeMethod('set', _args);
-  }
-
-  Offset _below() {
-    final box = context.findRenderObject() as RenderBox?;
-    return box == null ? Offset.zero : box.localToGlobal(Offset(0, box.size.height + 4));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // 玻璃感：半透明的白、上亮下暗的漸層、一圈亮邊、柔和的影子；滑過去更亮
-    final d = _C.d;
-    final top = widget.blue ? _C.blue.withValues(alpha: .95) : (d ? const Color(0x33ffffff) : const Color(0xf2ffffff));
-    final bottom = widget.blue ? _C.blue : (d ? const Color(0x1affffff) : const Color(0xd9f4f4f6));
-    return Tooltip(
-      message: widget.tip,
-      child: GestureDetector(
-        onTapDown: (_) => _down = true,
-        onTapCancel: () => setState(() => _down = false),
-        onTapUp: (_) {
-          setState(() => _down = false);
-          widget.onTap(_below());
-        },
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          onEnter: (_) => setState(() => _hover = true),
-          onExit: (_) => setState(() => _hover = false),
-          child: AnimatedScale(
-            scale: _down ? .92 : 1,
-            duration: const Duration(milliseconds: 120),
-            child: Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [
-                  _hover ? Color.lerp(top, Colors.white, d ? .08 : .5)! : top,
-                  bottom,
-                ]),
-                border: Border.all(color: d ? const Color(0x33ffffff) : const Color(0x14000000), width: .8),
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withValues(alpha: d ? .35 : .10), blurRadius: 10, offset: const Offset(0, 3)),
-                  BoxShadow(color: Colors.white.withValues(alpha: d ? .06 : .9), blurRadius: 0, spreadRadius: -1, offset: const Offset(0, -1)),
-                ],
-              ),
-              child: Icon(widget.icon, size: 19, color: widget.blue ? Colors.white : _C.ink),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => GlassIcon(
+        dark: _C.d,
+        icon: icon,
+        tip: tip,
+        tint: blue ? _C.blue.withValues(alpha: .95) : null,
+        color: blue ? Colors.white : null,
+        onTap: onTap,
+      );
 }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'bridge.dart';
+import 'glass.dart';
 import 'chat.dart';
 import 'i18n.dart';
 import 'model.dart';
@@ -13,6 +14,7 @@ import 'ui.dart';
 import 'win.dart';
 
 Future<void> main() async {
+  initGlass();
   WidgetsFlutterBinding.ensureInitialized();
   // 解碼好的圖最多留 24 MB（預設 100 MB）；人物都已經縮成顯示大小，夠用了
   PaintingBinding.instance.imageCache

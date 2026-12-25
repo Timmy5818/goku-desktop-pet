@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'bridge.dart';
+import 'glass.dart';
 import 'i18n.dart';
 import 'model.dart';
 
@@ -173,40 +174,9 @@ class _SwState extends State<Sw> {
   @override
   Widget build(BuildContext context) {
     if (isMac) return _MacSw(widget.value, widget.onChanged);
-    final on = widget.value, off = widget.onChanged == null;
-    const w = 38.0, h = 22.0, kw = 18.0;
-    return Opacity(
-      opacity: off ? .45 : 1,
-      child: GestureDetector(
-        onTap: off ? null : () => widget.onChanged!(!on),
-        child: SizedBox(
-          width: w,
-          height: h,
-          child: Stack(children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              decoration: BoxDecoration(color: on ? p.blue : p.swOff, borderRadius: BorderRadius.circular(99)),
-            ),
-            AnimatedPositioned(
-              duration: const Duration(milliseconds: 220),
-              curve: const Cubic(.3, 1.2, .5, 1),
-              left: on ? w - kw - 2 : 2,
-              top: 2,
-              width: kw,
-              height: h - 4,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(99),
-                  boxShadow: const [BoxShadow(color: Color(0x44000000), blurRadius: 2, offset: Offset(0, 1))],
-                ),
-              ),
-            ),
-          ]),
-        ),
-      ),
-    );
+    return GlassSwitch(value: widget.value, onChanged: widget.onChanged, active: p.blue);
   }
+
 }
 
 /// macOS：直接放系統真正的開關（NSSwitch，見 MainFlutterWindow.swift），
@@ -283,7 +253,7 @@ class _SlideState extends State<Slide> {
   bool down = false;
   double? live;
   void _at(double x, double w) {
-    final pad = isMac ? 12.0 : 8.0;
+    const pad = 12.0;
     var f = ((x - pad) / (w - pad * 2)).clamp(0.0, 1.0);
     var v = widget.min + f * (widget.max - widget.min);
     v = (v / widget.step).round() * widget.step;
@@ -305,7 +275,7 @@ class _SlideState extends State<Slide> {
         final w = box.maxWidth;
         final v = live ?? widget.value;
         final f = ((v - widget.min) / (widget.max - widget.min)).clamp(0.0, 1.0);
-        final pad = isMac ? 12.0 : 8.0;
+        const pad = 12.0;
         final x = pad + (w - pad * 2) * f;
         return Focus(
           onKeyEvent: (n, e) {
@@ -336,7 +306,7 @@ class _SlideState extends State<Slide> {
             onTapUp: (_) => _end(),
             child: SizedBox(
               height: 26,
-              child: Stack(alignment: Alignment.centerLeft, clipBehavior: Clip.none, children: isMac ? _mac(w, x) : _win(w, x)),
+              child: Stack(alignment: Alignment.centerLeft, clipBehavior: Clip.none, children: _mac(w, x)),
             ),
           ),
         );
@@ -369,17 +339,6 @@ class _SlideState extends State<Slide> {
         ),
       ];
 
-  // 照 Windows 上 Edge 的原生拉條
-  List<Widget> _win(double w, double x) => [
-        Positioned(left: 0, right: 0, child: Container(height: 4, decoration: BoxDecoration(color: p.dark ? const Color(0xff9a9aa0) : const Color(0xff8a8a8f), borderRadius: BorderRadius.circular(2)))),
-        Positioned(left: 0, width: x, child: Container(height: 4, decoration: BoxDecoration(color: p.blue, borderRadius: BorderRadius.circular(2)))),
-        Positioned(
-          left: x - 8,
-          width: 16,
-          height: 16,
-          child: Container(decoration: BoxDecoration(color: down ? Color.lerp(p.blue, Colors.black, .15) : p.blue, shape: BoxShape.circle)),
-        ),
-      ];
 }
 
 enum BtnKind { plain, main, bad }
@@ -402,25 +361,18 @@ class _BtnState extends State<Btn> {
     final bg = switch (widget.kind) { BtnKind.main => p.blue, BtnKind.bad => p.bad, _ => p.btn };
     final fg = switch (widget.kind) { BtnKind.main => Colors.white, BtnKind.bad => p.dark ? const Color(0xff1d1d1f) : Colors.white, _ => p.ink };
     final off = widget.onTap == null;
-    return Opacity(
-      opacity: off ? .45 : 1,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => hover = true),
-        onExit: (_) => setState(() => hover = false),
-        child: Tap(
-          onTap: widget.onTap,
-          child: Container(
-            height: 26,
-            padding: const EdgeInsets.symmetric(horizontal: 13),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: hover && !off ? Color.lerp(bg, Colors.black, .04) : bg,
-              borderRadius: BorderRadius.circular(isMac ? 99 : 7),
-            ),
-            child: Text(widget.raw ? widget.label : tr(widget.label),
-                maxLines: 1, style: body.copyWith(color: fg, fontWeight: FontWeight.w500)),
-          ),
-        ),
+    // Liquid Glass 膠囊：一般按鈕是透明玻璃，主要／危險按鈕是有顏色的玻璃
+    return GlassTap(
+      dark: p.dark,
+      enabled: !off,
+      height: 28,
+      tint: widget.kind == BtnKind.plain ? null : bg.withValues(alpha: .92),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      onTap: (_) => widget.onTap?.call(),
+      child: Center(
+        widthFactor: 1,
+        child: Text(widget.raw ? widget.label : tr(widget.label),
+            maxLines: 1, style: body.copyWith(color: fg, fontWeight: FontWeight.w500)),
       ),
     );
   }
@@ -433,25 +385,28 @@ class Seg extends StatelessWidget {
   final ValueChanged<int> pick;
   const Seg(this.labels, this.on, this.pick, {super.key});
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => Glass(
+        dark: p.dark,
+        tint: p.dark ? const Color(0x1affffff) : const Color(0x0f000000),
         padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(color: p.btn, borderRadius: BorderRadius.circular(isMac ? 99 : 8)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           for (var i = 0; i < labels.length; i++)
             Tap(
               onTap: () => pick(i),
-              child: Container(
-                height: 24,
-                padding: const EdgeInsets.symmetric(horizontal: 13),
-                alignment: Alignment.center,
-                decoration: i == on
-                    ? BoxDecoration(
-                        color: p.segOn,
-                        borderRadius: BorderRadius.circular(isMac ? 99 : 6),
-                        boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 2, offset: Offset(0, 1))])
-                    : null,
-                child: t(labels[i], style: body.copyWith(fontWeight: i == on ? FontWeight.w600 : FontWeight.w400)),
-              ),
+              child: i == on
+                  ? Glass(
+                      dark: p.dark,
+                      height: 24,
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      tint: p.dark ? const Color(0x47ffffff) : const Color(0xf2ffffff),
+                      child: Center(widthFactor: 1, child: t(labels[i], style: body.copyWith(fontWeight: FontWeight.w600))),
+                    )
+                  : Container(
+                      height: 24,
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      alignment: Alignment.center,
+                      child: t(labels[i], style: body),
+                    ),
             ),
         ]),
       );
@@ -499,17 +454,20 @@ class Pick<T> extends StatelessWidget {
           );
           if (v != null) onPick(v);
         },
-        child: Container(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 230),
+          child: Glass(
+          dark: p.dark,
           height: 27,
           width: width,
-          constraints: const BoxConstraints(maxWidth: 230),
-          padding: const EdgeInsets.only(left: 9, right: 6),
-          decoration: BoxDecoration(color: p.field, border: Border.all(color: p.edge), borderRadius: BorderRadius.circular(7)),
+          radius: 8,
+          padding: const EdgeInsets.only(left: 10, right: 7),
           child: Row(mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min, children: [
             Flexible(fit: expand ? FlexFit.tight : FlexFit.loose, child: Text(label, overflow: TextOverflow.ellipsis, maxLines: 1, style: body)),
             const SizedBox(width: 8),
             if (isMac) ico('updown', 12, p.ink) else Icon(Icons.keyboard_arrow_down, size: 15, color: p.dim),
           ]),
+        ),
         ),
       ),
     );

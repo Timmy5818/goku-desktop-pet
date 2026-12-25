@@ -3,6 +3,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'bridge.dart';
+import 'glass.dart';
 import 'children.dart';
 import 'i18n.dart';
 import 'model.dart';
@@ -152,14 +153,12 @@ class Side extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(
         onPanStart: (_) => Win.drag(),
-        child: Container(
+        // 浮起來的玻璃側欄
+        child: Glass(
+          dark: p.dark,
+          radius: 16,
+          tint: p.side.withValues(alpha: .85),
           padding: EdgeInsets.fromLTRB(10, isMac ? 52 : 14, 10, 12),
-          decoration: BoxDecoration(
-            color: p.side,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.sideEdge),
-            boxShadow: [BoxShadow(color: Color(p.dark ? 0x59000000 : 0x1c000000), blurRadius: 14, offset: const Offset(0, 3))],
-          ),
           child: Column(children: [
             for (final (k, n) in nav) NavItem(k, n),
             const Spacer(),
@@ -189,16 +188,28 @@ class NavItem extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 6),
         child: Tap(
           onTap: () => shell.go(k),
-          child: Container(
-            height: 36,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(color: shell.tab == k ? p.sel : null, borderRadius: BorderRadius.circular(9)),
-            child: Row(children: [
-              ico(k, 20, p.blue),
-              const SizedBox(width: 13),
-              t(n, style: body.copyWith(fontSize: 14)),
-            ]),
-          ),
+          child: shell.tab == k
+              ? Glass(
+                  dark: p.dark,
+                  height: 36,
+                  radius: 10,
+                  tint: p.dark ? const Color(0x33ffffff) : const Color(0xe6ffffff),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(children: [
+                    ico(k, 20, p.blue),
+                    const SizedBox(width: 13),
+                    t(n, style: body.copyWith(fontSize: 14)),
+                  ]),
+                )
+              : Container(
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(children: [
+                    ico(k, 20, p.blue),
+                    const SizedBox(width: 13),
+                    t(n, style: body.copyWith(fontSize: 14)),
+                  ]),
+                ),
         ),
       );
 }

@@ -530,6 +530,9 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
       // 固定寬度的搜尋框：點了只出現藍框，不會伸縮、不會把標題擠歪
       let it = NSToolbarItem(itemIdentifier: id)
       let f = NSSearchField()
+      // 看得到外框的搜尋框
+      f.isBezeled = true
+      f.bezelStyle = .roundedBezel
       f.placeholderString = "搜尋這段對話"
       f.sendsSearchStringImmediately = true
       f.target = self
@@ -610,6 +613,8 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
   override func loadView() {
     let root = NSView()
     let search = NSSearchField()
+    search.isBezeled = true
+    search.bezelStyle = .roundedBezel
     search.placeholderString = "搜尋對話"
     search.sendsSearchStringImmediately = true
     search.target = self
