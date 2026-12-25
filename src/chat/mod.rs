@@ -31,6 +31,14 @@ use std::{
 #[serde(tag = "cmd", rename_all = "camelCase")]
 enum Cmd {
     Ready,
+    /// 在這段對話裡搜尋（空字串＝取消）
+    Find {
+        q: String,
+    },
+    /// 在新視窗打開這個對話
+    Window {
+        id: String,
+    },
     /// `id` 是「來源/編號」
     Open {
         id: String,
@@ -924,6 +932,34 @@ impl Chat {
                     &json!({"id": key, "start": start, "messages": page}),
                 );
             }
+            Cmd::Find { q } => {
+                let low = q.to_lowercase();
+                let hits: Vec<&Value> = if low.trim().is_empty() {
+                    vec![]
+                } else {
+                    self.cur
+                        .msgs
+                        .iter()
+                        .filter(|m| {
+                            m["parts"].as_array().is_some_and(|ps| {
+                                ps.iter().any(|p| {
+                                    p["text"].as_str().is_some_and(|t| t.to_lowercase().contains(&low))
+                                })
+                            })
+                        })
+                        .take(200)
+                        .collect()
+                };
+                self.ui.call("found", &json!({"q": q, "messages": hits}));
+            }
+            Cmd::Window { id } => {
+                if let Ok(me) = std::env::current_exe() {
+                    let _ = std::process::Command::new(me)
+                        .args(["--chat", "window"])
+                        .env("KINTOUN_CHAT_OPEN", id)
+                        .spawn();
+                }
+            }
             Cmd::Pin { id, on } => {
                 self.prefs.pinned.retain(|x| x != &id);
                 if on {
@@ -1215,9 +1251,11 @@ fn single(tx: &mpsc::Sender<Event>, mini: bool) -> bool {
     true
 }
 
-pub fn run(mini: bool) {
+/// `mode`：空＝一般、"mini"＝點人物開的小視窗、"window"＝另開的視窗（不搶單一視窗）
+pub fn run(mode: &str) {
+    let mini = mode == "mini";
     let (tx, rx) = mpsc::channel();
-    if !single(&tx, mini) {
+    if mode != "window" && !single(&tx, mini) {
         return;
     }
     if mini {

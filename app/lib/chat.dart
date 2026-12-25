@@ -2,6 +2,7 @@
 // macOS：側欄（對話清單）和上方工具列是系統元件（MainFlutterWindow.swift 的 ChatWindowParts），
 // 這裡只畫右邊的對話，清單資料透過 goku/chat 交給系統側欄。
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
@@ -42,7 +43,8 @@ Future<dynamic> _call(String m, [dynamic a]) async {
   if (Platform.isMacOS) return _native.invokeMethod(m, a); // 測試模式：其他還是交給 macOS
   switch (m) {
     case 'pickFiles':
-      final fs = await openFiles();
+      final fs = await openFiles(
+          acceptedTypeGroups: a == 'images' ? [const XTypeGroup(label: '圖片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic'])] : const []);
       return fs.isEmpty ? null : fs.map((f) => f.path).toList();
     case 'focus':
       return const MethodChannel('goku/win').invokeMethod('focus');
@@ -200,7 +202,9 @@ class Part {
 class Msg {
   final String role;
   final List<Part> parts;
-  Msg(this.role, this.parts);
+  /// 這則訊息附的檔案（畫成卡片）
+  final List<String> files;
+  Msg(this.role, this.parts, [this.files = const []]);
 }
 
 class ChatModel extends ChangeNotifier {
@@ -226,6 +230,9 @@ class ChatModel extends ChangeNotifier {
   String realModel = '';
   /// 狀態列：上下文用量、這一輪開始時間／花的時間、Git 分支
   int? used;
+  /// 對話中搜尋：關鍵字與找到的訊息
+  String find = '';
+  List<Msg> found = [];
   DateTime? turnStart;
   int? turnMs;
   String branch = '';
@@ -369,6 +376,13 @@ void startChat() {
         if (chat.id != null) Bridge.send({'cmd': 'delete', 'id': chat.id});
       case 'regen':
         regenerate();
+      case 'window':
+        Bridge.send({'cmd': 'window', 'id': a});
+      case 'find':
+        chat.find = '$a'.trim();
+        if (chat.find.isEmpty) chat.found = [];
+        Bridge.send({'cmd': 'find', 'q': chat.find});
+        chat.notify();
       case 'copyAll':
         if (chat.msgs.isNotEmpty) _copy(_markdown(chat.msgs), chat.start > 0 ? '已複製目前載入的對話' : '已複製整段對話');
     }
@@ -410,6 +424,8 @@ void startChat() {
     if (sm.isNotEmpty && chat.realModel.isEmpty) chat.realModel = sm;
     _stopTicker();
     _readBranch();
+    chat.find = '';
+    chat.found = [];
     chat.notify();
     _pushSidebar();
     _pushTitle();
@@ -418,6 +434,11 @@ void startChat() {
       chat.gitOpen = true;
       gitDo('status');
     }
+  });
+  Bridge.on('found', (a) {
+    if ('${a['q']}' != chat.find) return;
+    chat.found = (a['messages'] as List).cast<Map>().map(_msg).toList();
+    chat.notify();
   });
   Bridge.on('older', (a) {
     if (a['id'] != chat.id) return;
@@ -595,8 +616,7 @@ void send(String text) {
   if (chat.title.isEmpty) chat.title = t.split('\n').first;
   final wasOpen = chat.opened;
   chat.opened = true;
-  final shown = files.isEmpty ? t : '$t\n\n${files.map((f) => '📎 ${_base(f)}').join('\n')}'.trim();
-  chat.msgs.add(Msg('user', [Part.text(shown)]));
+  chat.msgs.add(Msg('user', [Part.text(t)], files));
   chat.busy = true;
   _startTicker();
   chat.notify();
@@ -855,8 +875,51 @@ class _PaneState extends State<_Pane> {
         child: Text(chat.claude ? '選左邊的對話接著聊，或直接打字開始新的對話' : '找不到 Claude Code，請先安裝並登入', style: _s(14, c: _C.dim)),
       );
 
+  /// 對話中搜尋的結果：每則顯示關鍵字前後一段，關鍵字標黃
+  Widget _foundList() => ListView(
+        padding: EdgeInsets.fromLTRB(32, 16 + topPad, 32, 12),
+        children: [
+          _w(Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(chat.found.isEmpty ? '找不到「${chat.find}」' : '找到 ${chat.found.length} 則包含「${chat.find}」的訊息',
+                style: _s(12, c: _C.dim)),
+          )),
+          for (final m in chat.found)
+            _w(Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: _C.bubble, borderRadius: BorderRadius.circular(12)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(m.role == 'user' ? '你' : 'AI', style: _s(11, c: _C.dim, w: FontWeight.w600)),
+                const SizedBox(height: 4),
+                SelectableText.rich(_hit(_text(m), chat.find), style: _s(13, h: 1.5)),
+              ]),
+            )),
+        ],
+      );
+
+  TextSpan _hit(String text, String q) {
+    final low = text.toLowerCase(), lq = q.toLowerCase();
+    var i = low.indexOf(lq);
+    if (i < 0) return TextSpan(text: text.length > 200 ? '${text.substring(0, 200)}…' : text);
+    final from = (i - 80).clamp(0, text.length);
+    final to = (i + q.length + 160).clamp(0, text.length);
+    final part = text.substring(from, to), pl = part.toLowerCase();
+    final spans = <TextSpan>[if (from > 0) const TextSpan(text: '…')];
+    var p = 0;
+    while ((i = pl.indexOf(lq, p)) >= 0) {
+      spans.add(TextSpan(text: part.substring(p, i)));
+      spans.add(TextSpan(text: part.substring(i, i + q.length), style: const TextStyle(backgroundColor: Color(0x66ffd60a), fontWeight: FontWeight.w600)));
+      p = i + q.length;
+    }
+    spans.add(TextSpan(text: part.substring(p)));
+    if (to < text.length) spans.add(const TextSpan(text: '…'));
+    return TextSpan(children: spans);
+  }
+
   /// 倒過來的清單：一打開就在最下面，往上捲才建立舊訊息的畫面
   Widget _list() {
+    if (chat.find.isNotEmpty) return _foundList();
     final n = chat.msgs.length;
     final extra = chat.busy ? 1 : 0;
     return SelectionArea(
@@ -869,11 +932,7 @@ class _PaneState extends State<_Pane> {
           if (i < extra) {
             return _w(Padding(
               padding: const EdgeInsets.only(top: 4, bottom: 8),
-              child: Row(children: [
-                SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.6, color: _C.dim)),
-                const SizedBox(width: 8),
-                Text('思考中…', style: _s(13, c: _C.dim)),
-              ]),
+              child: Row(children: [_Dots(color: _C.ink)]),
             ));
           }
           final k = n - 1 - (i - extra);
@@ -909,11 +968,23 @@ class _PaneState extends State<_Pane> {
         ),
       );
 
+  Widget _pillBtn(IconData ic, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: GestureDetector(
+          onTap: onTap,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6), child: Icon(ic, size: 17, color: _C.ink)),
+          ),
+        ),
+      );
+
   String _text(Msg m) => m.parts.where((x) => x.type == 'text').map((x) => x.text).join('\n\n');
 
   Widget _user(Msg m) => _Hover(
         builder: (hover) => Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Align(
+          for (final f in m.files) Padding(padding: const EdgeInsets.only(bottom: 8), child: _fileCard(f)),
+          if (_text(m).trim().isNotEmpty) Align(
             alignment: Alignment.centerRight,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 540),
@@ -944,16 +1015,25 @@ class _PaneState extends State<_Pane> {
               padding: const EdgeInsets.only(bottom: 6),
               child: switch (x.type) { 'tool' => _tool(x), 'ask' => _ask(x), _ => _md(x.text) },
             ),
+          // 跟 Siri 一樣：灰色膠囊裡一排按鈕，最後一則一直顯示，其他滑過去才出現
           SizedBox(
-            height: 26,
+            height: 38,
             child: Opacity(
               opacity: hover || last ? 1 : 0,
-              child: Row(children: [
-                _act(Icons.copy_outlined, '複製', () => _copy(_text(m))),
-                _act(chat.speaking == m ? Icons.stop_circle_outlined : Icons.volume_up_outlined, chat.speaking == m ? '停止朗讀' : '朗讀',
-                    () => speak(m, _text(m))),
-                if (last) _act(Icons.refresh, '重新產生', regenerate),
-              ]),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  margin: const EdgeInsets.only(top: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(color: _C.bubble, borderRadius: BorderRadius.circular(99)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    _pillBtn(Icons.copy_outlined, '複製', () => _copy(_text(m))),
+                    _pillBtn(chat.speaking == m ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
+                        chat.speaking == m ? '停止朗讀' : '朗讀', () => speak(m, _text(m))),
+                    if (last) _pillBtn(Icons.refresh, '重新產生', regenerate),
+                  ]),
+                ),
+              ),
             ),
           ),
         ]),
@@ -1235,8 +1315,10 @@ class _PaneState extends State<_Pane> {
     send(t);
   }
 
-  Future<void> _pick() async {
-    final r = await _call('pickFiles');
+  Future<void> _pick(Offset at) async {
+    final i = await popMenu(['圖片', '檔案'], at);
+    if (i < 0) return;
+    final r = await _call('pickFiles', i == 0 ? 'images' : 'files');
     if (r is List) {
       chat.files.addAll(r.cast<String>().where((f) => !chat.files.contains(f)));
       chat.notify();
@@ -1315,104 +1397,80 @@ class _PaneState extends State<_Pane> {
   }
 
   Widget _input() => Padding(
-        padding: const EdgeInsets.fromLTRB(32, 0, 32, 10),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
         child: _w(Column(children: [
           ListenableBuilder(listenable: input, builder: (context, _) => _slash()),
+          // 跟 Siri 一樣：＋在框外左邊，麥克風／送出在框外右邊
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Builder(builder: (ctx) => _round(Icons.add, '加入圖片或檔案', (d) => _pick(d))),
+            const SizedBox(width: 8),
             Expanded(
               child: Container(
-                padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
-                constraints: const BoxConstraints(minHeight: 46),
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+                constraints: const BoxConstraints(minHeight: 40),
                 decoration: BoxDecoration(
                   color: _C.field,
-                  borderRadius: BorderRadius.circular(23),
+                  borderRadius: BorderRadius.circular(chat.files.isEmpty ? 20 : 16),
                   border: Border.all(color: _C.line),
-                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: _C.d ? .3 : .06), blurRadius: 12, offset: const Offset(0, 3))],
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: _C.d ? .3 : .05), blurRadius: 10, offset: const Offset(0, 2))],
                 ),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   if (chat.files.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
-                      child: Wrap(spacing: 6, runSpacing: 6, children: [
-                        for (final f in chat.files)
-                          Container(
-                            padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
-                            decoration: BoxDecoration(color: _C.bubble, borderRadius: BorderRadius.circular(99)),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(Icons.attach_file, size: 13, color: _C.dim),
-                              const SizedBox(width: 4),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 220),
-                                child: Text(_base(f), style: _s(12, h: 1.2), overflow: TextOverflow.ellipsis),
-                              ),
-                              _act(Icons.close, '移除', () {
-                                chat.files.remove(f);
-                                chat.notify();
-                              }),
-                            ]),
-                          ),
-                      ]),
+                      padding: const EdgeInsets.only(top: 10, bottom: 6),
+                      child: Wrap(spacing: 8, runSpacing: 8, children: [for (final f in chat.files) _thumb(f)]),
                     ),
-                  Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    _circle(Icons.add, '加入檔案或圖片', _pick),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Focus(
-                        onKeyEvent: (n, e) {
-                          // Enter 送出，Shift+Enter 換行；輸入法還在選字時不送
-                          if (e is KeyDownEvent &&
-                              e.logicalKey == LogicalKeyboardKey.enter &&
-                              !HardwareKeyboard.instance.isShiftPressed &&
-                              !input.value.composing.isValid) {
-                            _submit();
-                            return KeyEventResult.handled;
-                          }
-                          return KeyEventResult.ignored;
-                        },
-                        child: TextField(
-                          controller: input,
-                          focusNode: focus,
-                          autofocus: true,
-                          minLines: 1,
-                          maxLines: 8,
-                          style: _s(14, h: 1.4),
-                          decoration: InputDecoration(
-                            isCollapsed: true,
-                            contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                            border: InputBorder.none,
-                            hintText: '傳訊息給 ${chat.sourceName.split(' · ').last}…',
-                            hintStyle: _s(14, c: _C.faint, h: 1.4),
-                          ),
-                        ),
+                  Focus(
+                    onKeyEvent: (n, e) {
+                      // Enter 送出，Shift+Enter 換行；輸入法還在選字時不送
+                      if (e is KeyDownEvent &&
+                          e.logicalKey == LogicalKeyboardKey.enter &&
+                          !HardwareKeyboard.instance.isShiftPressed &&
+                          !input.value.composing.isValid) {
+                        _submit();
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: TextField(
+                      controller: input,
+                      focusNode: focus,
+                      autofocus: true,
+                      minLines: 1,
+                      maxLines: 8,
+                      style: _s(14, h: 1.4),
+                      decoration: InputDecoration(
+                        isCollapsed: true,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 7),
+                        border: InputBorder.none,
+                        hintText: '傳訊息給 ${chat.sourceName.split(' · ').last}…',
+                        hintStyle: _s(14, c: _C.faint, h: 1.4),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    _circle(Icons.mic_none, '語音輸入（系統聽寫）', () {
-                      focus.requestFocus();
-                      _call('dictate');
-                    }),
-                  ]),
+                  ),
                 ]),
               ),
             ),
-            const SizedBox(width: 10),
-            GestureDetector(
-              onTap: chat.busy ? () => Bridge.send({'cmd': 'stop'}) : _submit,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(color: chat.busy ? _C.bubble : _C.blue, shape: BoxShape.circle),
-                  child: Icon(chat.busy ? Icons.stop_rounded : Icons.arrow_upward, size: 22, color: chat.busy ? _C.ink : Colors.white),
-                ),
-              ),
+            const SizedBox(width: 8),
+            // 有字或附件＝送出；AI 在回答＝停止；其他＝麥克風
+            ListenableBuilder(
+              listenable: input,
+              builder: (context, _) {
+                if (chat.busy) return _round(Icons.stop_rounded, '停止', (_) => Bridge.send({'cmd': 'stop'}), filled: true);
+                if (input.text.trim().isNotEmpty || chat.files.isNotEmpty) {
+                  return _round(Icons.arrow_upward, '送出', (_) => _submit(), filled: true, blue: true);
+                }
+                return _round(Icons.mic_none, '語音輸入（系統聽寫）', (_) {
+                  focus.requestFocus();
+                  _call('dictate');
+                });
+              },
             ),
           ]),
           const SizedBox(height: 6),
           if (chat.opened)
             Padding(
-              padding: const EdgeInsets.only(left: 8, right: 56, bottom: 2),
+              padding: const EdgeInsets.only(left: 48, right: 48, bottom: 2),
               child: Row(children: [
                 Expanded(
                   child: Text(_statusSegs().join('  │  '),
@@ -1421,7 +1479,7 @@ class _PaneState extends State<_Pane> {
               ]),
             ),
           Row(children: [
-            const SizedBox(width: 8),
+            const SizedBox(width: 48),
             Expanded(child: Text('AI 可能會出錯，重要的內容請自己再確認。', style: _s(11, c: _C.faint), overflow: TextOverflow.ellipsis)),
             if (_isClaude) ...[
             _opt(chat.model == null && chat.realModel.isNotEmpty ? _pretty(chat.realModel) : _label(_models, chat.model, '預設模型'), _models,
@@ -1429,26 +1487,104 @@ class _PaneState extends State<_Pane> {
             _opt('思考：${_label(_efforts, chat.effort, '預設')}', _efforts, chat.effort, (v) => setOpts(effort: v ?? '')),
             _opt(_label(_modes, chat.mode, '照 Claude Code 設定'), _modes, chat.mode, (v) => setOpts(mode: v ?? '')),
             ],
-            const SizedBox(width: 56),
+            const SizedBox(width: 48),
           ]),
         ])),
       );
 
-  Widget _circle(IconData ic, String tip, VoidCallback onTap) => Tooltip(
+  /// 框外的圓形按鈕（＋、麥克風、送出、停止）
+  Widget _round(IconData ic, String tip, void Function(Offset) onTap, {bool filled = false, bool blue = false}) => Tooltip(
         message: tip,
         child: GestureDetector(
-          onTap: onTap,
+          onTapDown: (d) => onTap(d.globalPosition),
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
             child: Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(color: _C.bubble, shape: BoxShape.circle),
-              child: Icon(ic, size: 17, color: _C.ink),
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: blue ? _C.blue : (filled ? _C.bubble : Colors.transparent),
+              ),
+              child: Icon(ic, size: 20, color: blue ? Colors.white : _C.ink),
             ),
           ),
         ),
       );
+
+  /// 輸入框裡的附件縮圖（滑過去出現 ✕）
+  Widget _thumb(String f) => _Hover(
+        builder: (hover) => Stack(clipBehavior: Clip.none, children: [
+          Container(
+            width: 84,
+            height: 84,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: _C.bubble,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: _C.line),
+            ),
+            child: _isImage(f)
+                ? Image.file(File(f), fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, _, _) => _fileIcon(f))
+                : Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      _fileIcon(f),
+                      const SizedBox(height: 4),
+                      Text(_base(f), style: _s(10, c: _C.dim), maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+                    ]),
+                  ),
+          ),
+          if (hover)
+            Positioned(
+              top: -6,
+              right: -6,
+              child: GestureDetector(
+                onTap: () {
+                  chat.files.remove(f);
+                  chat.notify();
+                },
+                child: Container(
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(color: _C.ink, shape: BoxShape.circle),
+                  child: Icon(Icons.close, size: 13, color: _C.bg),
+                ),
+              ),
+            ),
+        ]),
+      );
+
+  Widget _fileIcon(String f) => Icon(Icons.description_outlined, size: 28, color: _C.dim);
+
+  /// 送出後的附件卡片：圖片直接顯示，其他檔案是「圖示＋檔名＋類型·大小」
+  Widget _fileCard(String f) {
+    if (_isImage(f) && File(f).existsSync()) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 260, maxHeight: 220),
+          child: Image.file(File(f), fit: BoxFit.cover, cacheWidth: 600),
+        ),
+      );
+    }
+    return Container(
+      width: 280,
+      padding: const EdgeInsets.fromLTRB(14, 16, 18, 16),
+      decoration: BoxDecoration(color: _C.bubble, borderRadius: BorderRadius.circular(16)),
+      child: Row(children: [
+        _fileIcon(f),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_base(f).replaceFirst(RegExp(r'\.[^.]+$'), ''), style: _s(13, w: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 2),
+            Text(_fileInfo(f), style: _s(11, c: _C.dim)),
+          ]),
+        ),
+      ]),
+    );
+  }
 
   @override
   void dispose() {
@@ -1975,4 +2111,73 @@ class _BarState extends State<_Bar> {
       ]),
     );
   }
+}
+
+
+bool _isImage(String f) => RegExp(r'\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$', caseSensitive: false).hasMatch(f);
+
+/// 「PDF 文件 · 2.8 MB」
+String _fileInfo(String f) {
+  final ext = f.contains('.') ? f.split('.').last.toUpperCase() : '';
+  final kind = switch (ext) {
+    'PDF' => 'PDF 文件',
+    'TXT' || 'MD' => '文字檔',
+    'ZIP' || 'RAR' || '7Z' => '壓縮檔',
+    'DOC' || 'DOCX' => 'Word 文件',
+    'XLS' || 'XLSX' || 'CSV' => '試算表',
+    '' => '檔案',
+    _ => '$ext 檔案',
+  };
+  try {
+    final n = File(f).lengthSync();
+    final size = n >= 1 << 20 ? '${(n / (1 << 20)).toStringAsFixed(1)} MB' : '${(n / 1024).ceil()} KB';
+    return '$kind · $size';
+  } catch (_) {
+    return kind;
+  }
+}
+
+/// 思考中的轉圈：一圈大小不一的點在轉（仿 Siri）
+class _Dots extends StatefulWidget {
+  final Color color;
+  const _Dots({required this.color});
+  @override
+  State<_Dots> createState() => _DotsState();
+}
+
+class _DotsState extends State<_Dots> with SingleTickerProviderStateMixin {
+  late final c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: c,
+        builder: (_, _) => CustomPaint(size: const Size(22, 22), painter: _DotsPaint(c.value, widget.color)),
+      );
+}
+
+class _DotsPaint extends CustomPainter {
+  final double t;
+  final Color color;
+  _DotsPaint(this.t, this.color);
+  @override
+  void paint(Canvas canvas, Size size) {
+    const n = 8;
+    final c = size.center(Offset.zero);
+    final r = size.width / 2 - 3;
+    for (var i = 0; i < n; i++) {
+      // 越前面的點越大、越深，整圈跟著轉
+      final k = i / n;
+      final a = (t + k) * 2 * math.pi;
+      final p = Paint()..color = color.withValues(alpha: .25 + .75 * k);
+      canvas.drawCircle(c + Offset(math.cos(a), math.sin(a)) * r, .9 + 1.6 * k, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DotsPaint o) => o.t != t || o.color != color;
 }

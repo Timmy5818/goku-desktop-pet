@@ -238,7 +238,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
       } else if call.method == "menu", let a = call.arguments as? [String: Any] {
         return self?.popMenu(a, result) ?? result(-1)
       } else if call.method == "pickFiles" {
-        return self?.pickFiles(result) ?? result(nil)
+        return self?.pickFiles(call.arguments as? String == "images", result) ?? result(nil)
       } else if call.method == "speak", let a = call.arguments as? [String: Any] {
         self?.speak(a["text"] as? String ?? "")
       } else if call.method == "open", let u = call.arguments as? String, let url = URL(string: u),
@@ -363,12 +363,13 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     menuResult = nil
   }
 
-  private func pickFiles(_ result: @escaping FlutterResult) {
+  private func pickFiles(_ images: Bool, _ result: @escaping FlutterResult) {
     guard let w = window else { return result(nil) }
     let p = NSOpenPanel()
     p.allowsMultipleSelection = true
     p.canChooseDirectories = false
-    p.message = "選要一起送出的檔案或圖片"
+    if images { p.allowedContentTypes = [.image] }
+    p.message = images ? "選要一起送出的圖片" : "選要一起送出的檔案"
     p.beginSheetModal(for: w) { r in result(r == .OK ? p.urls.map { $0.path } : nil) }
   }
 
@@ -376,10 +377,8 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
   @objc private func reveal() { ch.invokeMethod("reveal", arguments: nil) }
   @objc private func copyAll() { ch.invokeMethod("copyAll", arguments: nil) }
 
-  @objc private func regen() { ch.invokeMethod("regen", arguments: nil) }
-  @objc private func act(_ g: NSToolbarItemGroup) {
-    if g.selectedIndex == 0 { ch.invokeMethod("deleteCur", arguments: nil) } else { ch.invokeMethod("copyAll", arguments: nil) }
-  }
+  @objc private func deleteCur() { ch.invokeMethod("deleteCur", arguments: nil) }
+  @objc private func found(_ f: NSSearchField) { ch.invokeMethod("find", arguments: f.stringValue) }
 
   // ── 標題：工具列正中間，點一下就能改 ──
   private let titleField: NSTextField = {
@@ -444,14 +443,14 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
   private enum ID {
     static let list = NSToolbarItem.Identifier("list")
     static let new = NSToolbarItem.Identifier("new")
-    static let again = NSToolbarItem.Identifier("again")
+    static let find = NSToolbarItem.Identifier("find")
     static let act = NSToolbarItem.Identifier("act")
     static let more = NSToolbarItem.Identifier("more")
     static let title = NSToolbarItem.Identifier("title")
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.flexibleSpace, .toggleSidebar, ID.list, .sidebarTrackingSeparator, ID.new, .flexibleSpace, ID.title, .flexibleSpace, ID.again, ID.act, ID.more]
+    [.flexibleSpace, .toggleSidebar, ID.list, .sidebarTrackingSeparator, ID.new, .flexibleSpace, ID.title, .flexibleSpace, ID.find, ID.act, ID.more]
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -487,18 +486,24 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
       it.label = "新對話"
       it.isBordered = true
       return it
-    case ID.again:
-      let it = NSToolbarItem(itemIdentifier: id)
-      it.target = self
-      it.action = #selector(regen)
-      it.title = "重新產生"
-      it.label = "重新產生"
-      it.isBordered = true
+    case ID.find:
+      // 對話中搜尋（跟 Siri 一樣放右上角）
+      let it = NSSearchToolbarItem(itemIdentifier: id)
+      it.searchField.placeholderString = "搜尋這段對話"
+      it.searchField.sendsSearchStringImmediately = true
+      it.searchField.target = self
+      it.searchField.action = #selector(found(_:))
+      it.preferredWidthForSearchField = 200
+      it.label = "搜尋"
       return it
     case ID.act:
-      let g = NSToolbarItemGroup(itemIdentifier: id, images: [img("trash", "刪除")!, img("doc.on.doc", "複製整段對話")!],
-                                 selectionMode: .momentary, labels: ["刪除", "複製整段對話"], target: self, action: #selector(act(_:)))
-      return g
+      let it = NSToolbarItem(itemIdentifier: id)
+      it.target = self
+      it.action = #selector(deleteCur)
+      it.image = img("trash", "刪除")
+      it.label = "刪除"
+      it.isBordered = true
+      return it
     case ID.more:
       let it = NSMenuToolbarItem(itemIdentifier: id)
       it.image = img("ellipsis", "更多")
@@ -685,6 +690,15 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     return img
   }
 
+  func outlineView(_ o: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+    let r = SideRow()
+    r.isSession = (item as? SideNode)?.kind == .session
+    // 下一列也是對話才畫分隔線
+    let row = o.row(forItem: item)
+    r.line = r.isSession && (o.item(atRow: row + 1) as? SideNode)?.kind == .session
+    return r
+  }
+
   /// 分段標題右邊系統的「隱藏／顯示」字太小，調大一點
   func outlineView(_ o: NSOutlineView, didAdd rowView: NSTableRowView, forRow row: Int) {
     func walk(_ v: NSView) {
@@ -747,29 +761,30 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
         t.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -3),
       ])
     case .session:
-      let t = label(n.title, .systemFont(ofSize: 13))
+      let t = label(n.title, .systemFont(ofSize: 13, weight: .semibold))
       let d = label(n.date, .systemFont(ofSize: 11), .secondaryLabelColor)
       for x in [t, d] { v.addSubview(x) }
       v.textField = t
       NSLayoutConstraint.activate([
-        t.topAnchor.constraint(equalTo: v.topAnchor, constant: 8),
-        t.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 10),
-        d.topAnchor.constraint(equalTo: t.bottomAnchor, constant: 2),
-        d.leadingAnchor.constraint(equalTo: t.leadingAnchor),
+        t.topAnchor.constraint(equalTo: v.topAnchor, constant: 9),
+        t.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -8),
+        d.topAnchor.constraint(equalTo: t.bottomAnchor, constant: 3),
+        d.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 10),
       ])
+      // 釘選的：圖釘放在標題前面（跟 Siri 一樣）
       if n.pinned {
         let pin = NSImageView(image: NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "已釘選")!)
-        pin.contentTintColor = .tertiaryLabelColor
-        pin.symbolConfiguration = .init(pointSize: 10, weight: .regular)
+        pin.contentTintColor = .labelColor
+        pin.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
         pin.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(pin)
         NSLayoutConstraint.activate([
-          pin.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8),
+          pin.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 10),
           pin.centerYAnchor.constraint(equalTo: t.centerYAnchor),
-          t.trailingAnchor.constraint(equalTo: pin.leadingAnchor, constant: -4),
+          t.leadingAnchor.constraint(equalTo: pin.trailingAnchor, constant: 4),
         ])
       } else {
-        t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -8).isActive = true
+        t.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 10).isActive = true
       }
     }
     return v
@@ -785,7 +800,7 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     guard row >= 0, let n = outline.item(atRow: row) as? SideNode else { menuSource = nil; return }
     menuSource = n
     if n.kind == .session {
-      for (t, a) in [(n.pinned ? "取消釘選" : "釘選", #selector(pin)), ("重新命名…", #selector(renameSession)), ("-", nil), ("刪除…", #selector(delete))] as [(String, Selector?)] {
+      for (t, a) in [("重新命名…", #selector(renameSession)), ("在新視窗中打開", #selector(newWindow)), (n.pinned ? "取消釘選" : "釘選", #selector(pin)), ("-", nil), ("刪除…", #selector(delete))] as [(String, Selector?)] {
         if t == "-" { menu.addItem(.separator()); continue }
         let it = NSMenuItem(title: t, action: a, keyEquivalent: "")
         it.target = self
@@ -876,6 +891,11 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     }
   }
 
+  @objc private func newWindow() {
+    guard let n = menuSource else { return }
+    send?("window", n.key)
+  }
+
   @objc private func pin() {
     guard let n = menuSource else { return }
     send?("pin", ["id": n.key, "on": !n.pinned])
@@ -932,5 +952,28 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
   @objc private func rename() {
     guard let n = menuSource else { return }
     ask("重新命名", n.title) { [weak self] s in self?.send?("rename", ["source": n.key, "name": s]) }
+  }
+}
+
+
+/// 側欄的一列：選到時是淡灰色圓角（跟 Siri 一樣，不用藍色），對話之間有細分隔線
+final class SideRow: NSTableRowView {
+  var isSession = false
+  var line = false
+
+  override func drawSelection(in dirtyRect: NSRect) {
+    guard isSession else { return }
+    let r = bounds.insetBy(dx: 6, dy: 1)
+    NSColor.labelColor.withAlphaComponent(0.08).setFill()
+    NSBezierPath(roundedRect: r, xRadius: 10, yRadius: 10).fill()
+  }
+
+  override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+
+  override func drawBackground(in dirtyRect: NSRect) {
+    super.drawBackground(in: dirtyRect)
+    guard line, !isSelected else { return }
+    NSColor.separatorColor.setFill()
+    NSRect(x: 14, y: bounds.maxY - 1, width: bounds.width - 28, height: 1).fill()
   }
 }
