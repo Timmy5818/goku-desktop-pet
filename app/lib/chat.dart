@@ -234,6 +234,8 @@ class ChatModel extends ChangeNotifier {
   String find = '';
   /// 開新對話時的選擇器：要用哪個 AI、在哪個專案位置
   bool picking = false;
+  /// 輸入框放大（像 Gemini 那樣，長文好編輯）
+  bool bigInput = false;
   List<Msg> found = [];
   DateTime? turnStart;
   int? turnMs;
@@ -286,17 +288,22 @@ void _pushSidebar() {
         {'key': '${s['id']}', 'title': '${s['title']}', 'date': _when(s['time'] as int? ?? 0), 'pinned': s['pinned'] == true ? '1' : ''};
     final rows = <Map<String, String>>[];
     if (src['error'] != null) rows.add({'group': '${src['error']}'});
-    final pins = all.where((s) => s['pinned'] == true).toList();
-    if (pins.isNotEmpty) {
-      rows.add({'group': '已釘選'});
-      rows.addAll(pins.map(row));
+    // 釘選的放最上面，依專案位置分組：「已釘選 · A」「已釘選 · B」，照名稱排
+    String folder(String cwd) => cwd == chat.home ? '家目錄' : _base(cwd);
+    final pinGroups = <String, List<Map>>{};
+    for (final s in all.where((s) => s['pinned'] == true)) {
+      pinGroups.putIfAbsent(folder('${s['cwd']}'), () => []).add(s);
+    }
+    for (final k in pinGroups.keys.toList()..sort()) {
+      rows.add({'group': '已釘選 · $k'});
+      rows.addAll(pinGroups[k]!.map(row));
     }
     final groups = <String, List<Map>>{};
     for (final s in all.where((s) => s['pinned'] != true)) {
       groups.putIfAbsent('${s['cwd']}', () => []).add(s);
     }
     for (final e in groups.entries) {
-      rows.add({'group': e.key == chat.home ? '家目錄' : _base(e.key)});
+      rows.add({'group': folder(e.key)});
       rows.addAll(e.value.map(row));
     }
     out.add({
@@ -622,6 +629,7 @@ void send(String text) {
   chat.opened = true;
   chat.msgs.add(Msg('user', [Part.text(t)], files));
   chat.picking = false;
+  chat.bigInput = false;
   chat.busy = true;
   _startTicker();
   chat.notify();
@@ -803,7 +811,13 @@ class _PaneState extends State<_Pane> {
   }
 
   void _bottom() {
-    if (scroll.hasClients) scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    if (!scroll.hasClients) return;
+    if (scroll.offset > 2500) {
+      scroll.jumpTo(0);
+    } else {
+      scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    }
+    setState(() => far = false);
   }
 
   @override
@@ -1536,7 +1550,10 @@ class _PaneState extends State<_Pane> {
   Widget _opt(String text, List<(String, String?)> list, String? cur, void Function(String?) pick) => Builder(
         builder: (ctx) => GestureDetector(
           onTapDown: (d) async {
-            final i = await popMenu([for (final e in list) e.$1], d.globalPosition, checked: list.indexWhere((e) => e.$2 == cur));
+            // 選單從文字的左下角打開（跟＋的選單一樣），不跟著滑鼠點的位置
+            final box = ctx.findRenderObject() as RenderBox?;
+            final at = box == null ? d.globalPosition : box.localToGlobal(Offset(0, box.size.height + 2));
+            final i = await popMenu([for (final e in list) e.$1], at, checked: list.indexWhere((e) => e.$2 == cur));
             if (i >= 0) pick(list[i].$2);
           },
           child: MouseRegion(
@@ -1634,12 +1651,14 @@ class _PaneState extends State<_Pane> {
                       }
                       return KeyEventResult.ignored;
                     },
-                    child: TextField(
+                    child: _expandable(TextField(
                       controller: input,
                       focusNode: focus,
                       autofocus: true,
-                      minLines: 1,
-                      maxLines: 8,
+                      minLines: chat.bigInput ? null : 1,
+                      maxLines: chat.bigInput ? null : 8,
+                      expands: chat.bigInput,
+                      textAlignVertical: TextAlignVertical.top,
                       style: _s(14, h: 1.4),
                       decoration: InputDecoration(
                         isCollapsed: true,
@@ -1648,7 +1667,7 @@ class _PaneState extends State<_Pane> {
                         hintText: '傳訊息給 ${chat.sourceName.split(' · ').last}…',
                         hintStyle: _s(14, c: _C.faint, h: 1.4),
                       ),
-                    ),
+                    )),
                   ),
                 ]),
               ),
@@ -1696,6 +1715,32 @@ class _PaneState extends State<_Pane> {
             const SizedBox(width: 48),
           ]),
         ])),
+      );
+
+  /// 輸入框：右上角有放大／縮小鈕（打了 3 行以上或已放大時才出現）
+  Widget _expandable(Widget field) => ListenableBuilder(
+        listenable: input,
+        builder: (context, _) {
+          final lines = '\n'.allMatches(input.text).length + 1;
+          final show = chat.bigInput || lines >= 3 || input.text.length > 160;
+          final h = MediaQuery.of(context).size.height;
+          return Stack(children: [
+            Padding(
+              padding: EdgeInsets.only(right: show ? 26 : 0),
+              child: chat.bigInput ? SizedBox(height: (h * .55).clamp(200, 700), child: field) : field,
+            ),
+            if (show)
+              Positioned(
+                top: 4,
+                right: -4,
+                child: _act(chat.bigInput ? Icons.close_fullscreen : Icons.open_in_full, chat.bigInput ? '縮小輸入框' : '放大輸入框', () {
+                  chat.bigInput = !chat.bigInput;
+                  chat.notify();
+                  focus.requestFocus();
+                }),
+              ),
+          ]);
+        },
       );
 
   /// 輸入框裡的附件縮圖（滑過去出現 ✕）
@@ -2382,6 +2427,7 @@ class GlassBtn extends StatefulWidget {
 
 class _GlassBtnState extends State<GlassBtn> {
   MethodChannel? _ch;
+  bool _hover = false, _down = false;
 
   Map<String, Object> get _args => {'symbol': widget.symbol, 'tip': widget.tip, 'blue': widget.blue};
 
@@ -2398,39 +2444,43 @@ class _GlassBtnState extends State<GlassBtn> {
 
   @override
   Widget build(BuildContext context) {
-    if (nativeUi) {
-      return SizedBox(
-        width: 40,
-        height: 40,
-        child: AppKitView(
-          viewType: 'goku/glass',
-          creationParams: _args,
-          creationParamsCodec: const StandardMessageCodec(),
-          onPlatformViewCreated: (id) {
-            _ch = MethodChannel('goku/glass/$id')
-              ..setMethodCallHandler((c) async {
-                if (c.method == 'tap') widget.onTap(_below());
-              });
-          },
-        ),
-      );
-    }
+    // 玻璃感：半透明的白、上亮下暗的漸層、一圈亮邊、柔和的影子；滑過去更亮
+    final d = _C.d;
+    final top = widget.blue ? _C.blue.withValues(alpha: .95) : (d ? const Color(0x33ffffff) : const Color(0xf2ffffff));
+    final bottom = widget.blue ? _C.blue : (d ? const Color(0x1affffff) : const Color(0xd9f4f4f6));
     return Tooltip(
       message: widget.tip,
       child: GestureDetector(
-        onTapDown: (_) => widget.onTap(_below()),
+        onTapDown: (_) => _down = true,
+        onTapCancel: () => setState(() => _down = false),
+        onTapUp: (_) {
+          setState(() => _down = false);
+          widget.onTap(_below());
+        },
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
-          child: Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: widget.blue ? _C.blue : _C.field,
-              border: Border.all(color: _C.line),
-              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .08), blurRadius: 8, offset: const Offset(0, 2))],
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: AnimatedScale(
+            scale: _down ? .92 : 1,
+            duration: const Duration(milliseconds: 120),
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [
+                  _hover ? Color.lerp(top, Colors.white, d ? .08 : .5)! : top,
+                  bottom,
+                ]),
+                border: Border.all(color: d ? const Color(0x33ffffff) : const Color(0x14000000), width: .8),
+                boxShadow: [
+                  BoxShadow(color: Colors.black.withValues(alpha: d ? .35 : .10), blurRadius: 10, offset: const Offset(0, 3)),
+                  BoxShadow(color: Colors.white.withValues(alpha: d ? .06 : .9), blurRadius: 0, spreadRadius: -1, offset: const Offset(0, -1)),
+                ],
+              ),
+              child: Icon(widget.icon, size: 19, color: widget.blue ? Colors.white : _C.ink),
             ),
-            child: Icon(widget.icon, size: 19, color: widget.blue ? Colors.white : _C.ink),
           ),
         ),
       ),

@@ -285,7 +285,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     tb.delegate = self
     tb.displayMode = .iconOnly
     tb.allowsUserCustomization = false
-    if #available(macOS 13.0, *) { tb.centeredItemIdentifiers = [ID.title] }
+    // 標題放在 ＋ 和搜尋框中間（不用系統的「置中」，那是對整個右邊置中，右邊有搜尋框時看起來偏右）
     if !flutterOnly { window.toolbar = tb }
     window.setContentSize(NSSize(width: 1120, height: 740))
     window.contentMinSize = NSSize(width: 760, height: 480)
@@ -819,8 +819,11 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
         pin.contentTintColor = .labelColor
         pin.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
         pin.translatesAutoresizingMaskIntoConstraints = false
+        pin.setContentCompressionResistancePriority(.required, for: .horizontal)
         v.addSubview(pin)
         NSLayoutConstraint.activate([
+          pin.widthAnchor.constraint(equalToConstant: 12),
+          pin.heightAnchor.constraint(equalToConstant: 12),
           pin.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 10),
           pin.centerYAnchor.constraint(equalTo: t.centerYAnchor),
           t.leadingAnchor.constraint(equalTo: pin.trailingAnchor, constant: 4),
