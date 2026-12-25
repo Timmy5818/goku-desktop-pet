@@ -1,5 +1,6 @@
 #!/bin/zsh
-# 做出 Mac 的兩個 dmg → dist/（要有 Xcode 與 Flutter）。
+# 做出 Mac 的兩個 pkg 安裝檔 → dist/（要有 Xcode 與 Flutter）。
+# pkg 的「自訂」可以勾選要裝「AI 聊天視窗」「桌面寵物」；之後再執行一次就能改選。
 # 正式發布一律用雲端打包（.github/workflows/build.yml），Windows 版也在那裡做。
 set -e; setopt null_glob
 cd "$(dirname "$0")/.."; ROOT=$PWD; T=$ROOT/.tools
@@ -30,12 +31,51 @@ mac() { # 目標 晶片 檔名
   # 先簽裡面的，再簽外面的；沒有簽章的 ARM 程式會直接被系統擋下
   codesign --force --deep --sign - "$A/Contents/Resources/KintounSettings.app"
   codesign --force --sign - "$A"; codesign --verify --strict --deep "$A"
-  ln -s /Applications "$D/Applications"
-  rm -f dist/$N-$3.dmg
-  hdiutil create -quiet -volname "筋斗雲" -srcfolder "$D" -format ULMO -ov dist/$N-$3.dmg
+  pkg "$A" $2 $3
   rm -rf "$D"
 }
 
+
+# pkg：App 本體一定裝；兩個元件各是一個沒有檔案、只放記號的小 pkg。
+# 記號放在 /Library/Application Support/Kintoun/components（不能放進 App 裡，會破壞簽章）
+pkg() { # App 晶片 檔名
+  local R=$(mktemp -d) C="/Library/Application Support/Kintoun/components"
+  mkdir -p $R/root $R/s-app $R/s-chat $R/s-pet
+  ditto "$1" "$R/root/筋斗雲.app"
+  pkgbuild --analyze --root $R/root $R/comp.plist >/dev/null
+  plutil -replace 0.BundleIsRelocatable -bool NO $R/comp.plist
+  printf '#!/bin/sh\npkill -x kintoun 2>/dev/null; pkill -x KintounSettings 2>/dev/null; exit 0\n' > $R/s-app/preinstall
+  printf '#!/bin/sh\nrm -rf "%s"; mkdir -p "%s"; exit 0\n' "$C" "$C" > $R/s-app/postinstall
+  for c in chat pet; do printf '#!/bin/sh\nmkdir -p "%s"; touch "%s/%s"; exit 0\n' "$C" "$C" $c > $R/s-$c/postinstall; done
+  chmod +x $R/s-*/*
+  pkgbuild --quiet --root $R/root --component-plist $R/comp.plist --install-location /Applications \
+    --scripts $R/s-app --identifier io.github.timmy5818.kintoun --version $V $R/app.pkg
+  for c in chat pet; do
+    pkgbuild --quiet --nopayload --scripts $R/s-$c --identifier io.github.timmy5818.kintoun.$c --version $V $R/$c.pkg
+  done
+  cat > $R/dist.xml <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>筋斗雲 $V</title>
+  <options customize="always" require-scripts="false" hostArchitectures="$2"/>
+  <domains enable_localSystem="true"/>
+  <choices-outline>
+    <line choice="app"/>
+    <line choice="chat"/>
+    <line choice="pet"/>
+  </choices-outline>
+  <choice id="app" visible="false" title="筋斗雲"><pkg-ref id="io.github.timmy5818.kintoun"/></choice>
+  <choice id="chat" title="AI 聊天視窗" description="和 Claude Code、Antigravity、SSH 遠端等 AI 聊天的視窗。"><pkg-ref id="io.github.timmy5818.kintoun.chat"/></choice>
+  <choice id="pet" title="桌面寵物" description="待在桌面上、跟著 AI 狀態動的角色。"><pkg-ref id="io.github.timmy5818.kintoun.pet"/></choice>
+  <pkg-ref id="io.github.timmy5818.kintoun" version="$V" onConclusion="none">app.pkg</pkg-ref>
+  <pkg-ref id="io.github.timmy5818.kintoun.chat" version="$V">chat.pkg</pkg-ref>
+  <pkg-ref id="io.github.timmy5818.kintoun.pet" version="$V">pet.pkg</pkg-ref>
+</installer-gui-script>
+XML
+  rm -f dist/$N-$3.pkg
+  productbuild --quiet --distribution $R/dist.xml --package-path $R dist/$N-$3.pkg
+  rm -rf $R
+}
 
 ui_mac
 mac x86_64-apple-darwin x86_64 macOS-Intel

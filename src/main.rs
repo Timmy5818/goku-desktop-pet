@@ -171,6 +171,8 @@ struct App {
     update_at: Option<Instant>,
     ui: Option<Ui>,
     hotkeys: Option<global_hotkey::GlobalHotKeyManager>,
+    /// 安裝了哪些元件：(桌面寵物, AI 聊天)
+    comps: (bool, bool),
 }
 
 /// 事件迴圈開始後才能建立的東西
@@ -226,6 +228,7 @@ impl App {
             update_at: None,
             ui: None,
             hotkeys: None,
+            comps: config::components(),
         }
     }
 
@@ -249,7 +252,7 @@ impl App {
         MenuEvent::set_event_handler(Some(move |e| {
             let _ = proxy.send_event(Event::Menu(e)); // 失敗代表程式正在結束
         }));
-        let menu = AppMenu::new(&self.config, self.lang, None);
+        let menu = AppMenu::new(&self.config, self.lang, None, self.comps);
         let (rgba, w, h) = clip::decode_still(include_bytes!("../assets/tray.webp"));
         let tray = TrayIconBuilder::new()
             .with_icon(tray_icon::Icon::from_rgba(rgba, w, h).expect("內建圖示錯誤"))
@@ -288,11 +291,20 @@ impl App {
         }
         self.relay.update(&self.config);
         self.sync_hotkey();
+        // 只裝了 AI 聊天：一打開就是聊天視窗
+        if !self.comps.0 && self.comps.1 {
+            self.open_chat();
+        }
         self.check(Instant::now());
         self.draw();
         let level = self.config.level;
         self.ui().surface.set_level(level);
         self.sync_menu();
+    }
+
+    /// 桌面寵物要不要顯示（有安裝而且沒關掉）
+    fn pet_on(&self) -> bool {
+        self.comps.0 && self.config.pet
     }
 
     /// 全域快捷鍵 ⌥Space／Alt+Space：打開聊天
@@ -316,7 +328,7 @@ impl App {
         }
         if let Some(m) = &self.hotkeys {
             let _ = m.unregister(key);
-            if self.config.hotkey && m.register(key).is_err() {
+            if self.comps.1 && self.config.hotkey && m.register(key).is_err() {
                 eprintln!("快捷鍵 ⌥Space 被別的程式用了");
             }
         }
@@ -369,7 +381,7 @@ impl App {
     }
 
     fn rebuild_menu(&mut self) {
-        let m = AppMenu::new(&self.config, self.lang, self.update.as_deref());
+        let m = AppMenu::new(&self.config, self.lang, self.update.as_deref(), self.comps);
         let tip = self.lang.t("筋斗雲");
         let ui = self.ui();
         ui.tray.set_menu(Some(Box::new(m.menu.clone())));
@@ -419,7 +431,7 @@ impl App {
 
     /// 說一句目前狀態的台詞；在背景畫，畫好才顯示
     fn say(&mut self) {
-        if !self.config.talk || !self.config.pet {
+        if !self.config.talk || !self.pet_on() {
             return;
         }
         let Some(s) = self.config.active().state(&self.state) else {
@@ -606,7 +618,7 @@ impl App {
             self.awake_until = Some(now + Duration::from_secs(5)); // 被點醒一下
             self.check(now);
         }
-        if self.config.click_chat {
+        if self.comps.1 && self.config.click_chat {
             return self.open_chat();
         }
         self.say();
@@ -790,7 +802,7 @@ impl ApplicationHandler<Event> for App {
             self.check(now);
         }
         if now >= self.next_frame {
-            let visible = self.ui().surface.visible() && self.config.pet;
+            let visible = self.pet_on() && self.ui().surface.visible();
             if visible {
                 self.ui().clip.advance();
                 self.track_mouse();

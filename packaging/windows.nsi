@@ -15,6 +15,7 @@ VIAddVersionKey /LANG=1033 "ProductName" "Kintoun"
 VIAddVersionKey /LANG=1033 "FileDescription" "筋斗雲 安裝程式"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" ""
+!insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\kintoun.exe"
@@ -28,6 +29,13 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" ""
 LangString KEEP ${LANG_ENGLISH} "Also delete your settings and imported characters?$\nChoose No to keep them for a future install."
 LangString KEEP ${LANG_TRADCHINESE} "要一起刪除設定和匯入的人物嗎？$\n選「否」的話，以後重新安裝可以繼續使用。"
 LangString KEEP ${LANG_JAPANESE} "設定と読み込んだキャラクターも削除しますか？$\n「いいえ」を選ぶと、次にインストールしたときも使えます。"
+
+LangString SEC_CHAT ${LANG_ENGLISH} "AI chat window"
+LangString SEC_CHAT ${LANG_TRADCHINESE} "AI 聊天視窗"
+LangString SEC_CHAT ${LANG_JAPANESE} "AI チャット"
+LangString SEC_PET ${LANG_ENGLISH} "Desktop pet"
+LangString SEC_PET ${LANG_TRADCHINESE} "桌面寵物"
+LangString SEC_PET ${LANG_JAPANESE} "デスクトップペット"
 
 !define OLDKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GokuPet"
 
@@ -58,7 +66,9 @@ LangString KEEP ${LANG_JAPANESE} "設定と読み込んだキャラクターも�
   Delete "$SMPROGRAMS\悟空桌面寵物.lnk"
 !macroend
 
-Section
+; 本體一定裝（隱藏，不能取消）；下面兩個元件只放記號，程式依記號決定要顯示什麼
+Section "-core"
+  SectionIn RO
   !insertmacro StopApp
   !insertmacro RemoveOld
   SetOutPath "$INSTDIR"
@@ -80,8 +90,21 @@ Section
   WriteRegStr HKCU "${UNKEY}" "Publisher" "Timmy5818"
   WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "${UNKEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
-  WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
+  ; 再執行一次安裝程式就能改選元件
+  WriteRegStr HKCU "${UNKEY}" "ModifyPath" '"$EXEPATH"'
+  RMDir /r "$INSTDIR\components"
+  CreateDirectory "$INSTDIR\components"
+SectionEnd
+
+Section "$(SEC_CHAT)" SecChat
+  FileOpen $0 "$INSTDIR\components\chat" w
+  FileClose $0
+SectionEnd
+
+Section "$(SEC_PET)" SecPet
+  FileOpen $0 "$INSTDIR\components\pet" w
+  FileClose $0
 SectionEnd
 
 Section "Uninstall"
@@ -93,6 +116,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\筋斗雲.lnk"
   Delete "$INSTDIR\kintoun.exe"
   RMDir /r "$INSTDIR\settings"
+  RMDir /r "$INSTDIR\components"
   Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\LICENSES.txt"
   Delete "$INSTDIR\uninstall.exe"

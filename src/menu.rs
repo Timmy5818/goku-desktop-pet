@@ -79,7 +79,8 @@ pub struct AppMenu {
 }
 
 impl AppMenu {
-    pub fn new(c: &Config, lang: Lang, update: Option<&str>) -> Self {
+    /// `comps`：安裝了哪些元件（桌面寵物, AI 聊天）；沒裝的選項不出現
+    pub fn new(c: &Config, lang: Lang, update: Option<&str>, comps: (bool, bool)) -> Self {
         let mut m = AppMenu {
             menu: Menu::new(),
             lang,
@@ -135,29 +136,32 @@ impl AppMenu {
         let quit = m.item(t("結束"), Action::Quit);
         let line = PredefinedMenuItem::separator;
         let (a, b, d, e) = (line(), line(), line(), line());
-        let items: [&dyn IsMenuItem; 21] = [
-            &m.head,
-            &a,
-            &chat,
-            &pet,
-            &click_chat,
-            &hotkey,
-            &e,
-            &level,
-            &size,
-            &right,
-            &corner,
-            &b,
-            &follow,
-            &claude,
-            &force,
-            &talk,
-            &auto,
-            &d,
-            &settings,
-            &version,
-            &quit,
-        ];
+        let (has_pet, has_chat) = comps;
+        let mut items: Vec<&dyn IsMenuItem> = vec![];
+        if has_pet {
+            items.extend([&m.head as &dyn IsMenuItem, &a]);
+        }
+        if has_chat {
+            items.extend([&chat as &dyn IsMenuItem, &hotkey]);
+            if has_pet {
+                items.extend([&pet as &dyn IsMenuItem, &click_chat]);
+            }
+            items.push(&e);
+        }
+        if has_pet {
+            items.extend([
+                &level as &dyn IsMenuItem,
+                &size,
+                &right,
+                &corner,
+                &b,
+                &follow,
+                &claude,
+                &force,
+                &talk,
+            ]);
+        }
+        items.extend([&auto as &dyn IsMenuItem, &d, &settings, &version, &quit]);
         m.menu.append_items(&items).expect("建立選單失敗");
         m
     }
