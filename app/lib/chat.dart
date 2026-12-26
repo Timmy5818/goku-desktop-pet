@@ -1197,7 +1197,7 @@ class _PaneState extends State<_Pane> {
                     const SizedBox(height: 12),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Text('${x['name']}', style: _s(13, w: FontWeight.w600), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      child: Text(tr('${x['name']}'), style: _s(13, w: FontWeight.w600), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
                     ),
                   ]),
               ),
@@ -2449,7 +2449,7 @@ class _SideState extends State<_Side> {
             child: Row(children: [
               _icon(src),
               const SizedBox(width: 6),
-              Expanded(child: Text('${src['name']}', style: _s(11.5, c: _C.dim, w: FontWeight.w600, h: 1.2), overflow: TextOverflow.ellipsis)),
+              Expanded(child: Text(tr('${src['name']}'), style: _s(11.5, c: _C.dim, w: FontWeight.w600, h: 1.2), overflow: TextOverflow.ellipsis)),
               Icon(shut ? Icons.chevron_right : Icons.expand_more, size: 14, color: _C.faint),
             ]),
           ),

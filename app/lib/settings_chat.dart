@@ -407,8 +407,8 @@ class ChatSourcesPage extends StatelessWidget {
               Bridge.send({'cmd': 'chat_rename', 'id': id, 'name': v});
             })
           else
-            Text('${s['name']}', style: boldS),
-          Text([_kind(s), if ('${s['detail']}'.isNotEmpty) '${s['detail']}'].join(' · '), style: dimS, maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(tr('${s['name']}'), style: boldS),
+          Text([tr(_kind(s)), if ('${s['detail']}'.isNotEmpty) '${s['detail']}'].join(' · '), style: dimS, maxLines: 1, overflow: TextOverflow.ellipsis),
         ]),
       ),
       Btn('改名', () {
