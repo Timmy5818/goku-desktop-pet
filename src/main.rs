@@ -173,6 +173,8 @@ struct App {
     hotkeys: Option<global_hotkey::GlobalHotKeyManager>,
     /// 目前註冊的快捷鍵（換鍵時要先取消舊的）
     hotkey_now: Option<global_hotkey::hotkey::HotKey>,
+    /// 聊天視窗的選單「結束筋斗雲」要求整個結束
+    quit_now: bool,
     /// 這次是開機自動啟動的（不是自己點開）
     login: bool,
     /// 安裝了哪些元件：(桌面寵物, AI 聊天)
@@ -233,6 +235,7 @@ impl App {
             ui: None,
             hotkeys: None,
             hotkey_now: None,
+            quit_now: false,
             login: std::env::args().any(|a| a == "--login"),
             comps: config::components(),
         }
@@ -535,8 +538,17 @@ impl App {
         // 已經在跑時再打開一次（點捷徑、點程式圖示）：打開聊天；聊天視窗要求開設定時寫的是 settings:區
         if let Ok(req) = fs::read_to_string(open_request()) {
             let _ = fs::remove_file(open_request());
-            if let Some(area) = req.trim().strip_prefix("settings:") {
+            let req = req.trim();
+            if let Some(area) = req.strip_prefix("settings:") {
                 self.open_settings_at(area);
+            } else if req == "quit" {
+                self.quit_now = true;
+            } else if let Some(n) = req.strip_prefix("chat_font:").and_then(|n| n.parse::<u32>().ok()) {
+                // 聊天視窗的選單「放大／縮小文字」
+                let mut c = self.config.clone();
+                c.chat_font = n;
+                c.sanitize();
+                self.apply(c);
             } else if self.comps.1 {
                 self.open_chat();
             } else {
@@ -705,7 +717,7 @@ impl App {
         self.check(Instant::now());
         self.place(moved);
         self.save_origin();
-        if c.hotkey != old.hotkey {
+        if (c.hotkey, &c.hotkey_keys) != (old.hotkey, &old.hotkey_keys) {
             self.sync_hotkey();
         }
         if c.level != old.level {
@@ -841,6 +853,10 @@ impl ApplicationHandler<Event> for App {
         if now >= self.next_check {
             self.next_check = now + CHECK_EVERY;
             self.check(now);
+            if self.quit_now {
+                el.exit();
+                return;
+            }
         }
         if now >= self.next_frame {
             let visible = self.pet_on() && self.ui().surface.visible();

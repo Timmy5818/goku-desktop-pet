@@ -22,8 +22,10 @@ bool get hasPet => (model.init['comps'] as Map?)?['pet'] != false;
 /// 聊天設定（chat.json）的內容，管家回覆時更新
 class ChatPrefs extends ChangeNotifier {
   List<Map> sources = [];
-  String? model, effort, mode, error;
+  String? model, effort, mode, error, notice;
   bool loaded = false;
+  /// 每收到一次回覆加一（新增來源時用來知道「這是剛剛那次的結果」）
+  int seq = 0;
 
   void refresh() => notifyListeners();
 
@@ -33,7 +35,9 @@ class ChatPrefs extends ChangeNotifier {
     effort = a['effort'] as String?;
     mode = a['mode'] as String?;
     error = a['error'] as String?;
+    notice = a['notice'] as String?;
     loaded = true;
+    seq++;
     notifyListeners();
   }
 }
@@ -106,14 +110,63 @@ class ChatGeneralPage extends StatelessWidget {
               ]),
             ),
         ]),
+        h2('匯入／匯出'),
+        ListenableBuilder(listenable: chatPrefs, builder: (context, _) => Card2([
+              R([
+                gt('匯出聊天設定', 'AI 來源、名字和圖示、釘選和改過的標題、預設模型、聊天的外觀和快捷鍵，還有 agy、Copilot、AI 網址的對話。Claude Code 的對話是它自己的檔案，不會放進去。'),
+                Btn('匯出…', () async {
+                  final f = await getSaveLocation(
+                      suggestedName: 'kintoun-chat.chatbackup',
+                      acceptedTypeGroups: const [XTypeGroup(label: 'chatbackup', extensions: ['chatbackup'])]);
+                  if (f != null) Bridge.send({'cmd': 'chat_export', 'path': f.path, 'keys': _withKeys});
+                }),
+              ]),
+              R([
+                gt('連 API 金鑰一起匯出', '金鑰會用看得懂的文字存在檔案裡，檔案要收好，不要傳給別人。'),
+                Sw(_withKeys, (v) {
+                  _withKeys = v;
+                  chatPrefs.refresh();
+                }),
+              ]),
+              if (_importPath == null)
+                R([
+                  gt('匯入聊天設定', '會取代現在的聊天設定（舊的會留一份 chat.json.bak）。'),
+                  Btn('匯入…', () async {
+                    final f = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'chatbackup', extensions: ['chatbackup', 'zip'])]);
+                    if (f == null) return;
+                    _importPath = f.path;
+                    chatPrefs.refresh();
+                  }),
+                ])
+              else
+                R([
+                  Expanded(child: t('要用「${_importPath!.split(Platform.pathSeparator).last}」取代現在的聊天設定嗎？', style: body.copyWith(color: p.bad))),
+                  Btn('取消', () {
+                    _importPath = null;
+                    chatPrefs.refresh();
+                  }),
+                  Btn('匯入', () {
+                    Bridge.send({'cmd': 'chat_import', 'path': _importPath});
+                    _importPath = null;
+                    chatPrefs.refresh();
+                  }, kind: BtnKind.bad),
+                ]),
+              if (chatPrefs.notice != null) dimRow(chatPrefs.notice!),
+              if (chatPrefs.error != null)
+                Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: t(chatPrefs.error!, style: body.copyWith(color: p.bad))),
+            ])),
       ]);
 }
+
+bool _withKeys = true;
+String? _importPath;
 
 // ───────────────────────── 聊天：AI 來源 ─────────────────────────
 
 /// 正在新增哪一種（ssh／api／acp），空的＝沒有在新增
 String _adding = '';
 final _form = <String, String>{};
+int? _waitAdd;
 String? _renaming;
 
 class ChatSourcesPage extends StatelessWidget {
@@ -161,7 +214,7 @@ class ChatSourcesPage extends StatelessWidget {
         chatPrefs.refresh();
       }),
       Btn('換圖示…', () async {
-        final f = await openFile(acceptedTypeGroups: [const XTypeGroup(label: '圖片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'icns', 'ico'])]);
+        final f = await openFile(acceptedTypeGroups: [const XTypeGroup(label: '圖片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'])]);
         if (f != null) Bridge.send({'cmd': 'chat_icon', 'id': id, 'path': f.path});
       }),
       if (s['image'] != null) Btn('預設圖示', () => Bridge.send({'cmd': 'chat_icon', 'id': id, 'path': null})),
@@ -205,6 +258,13 @@ class ChatSourcesPage extends StatelessWidget {
             Bridge.send({'cmd': 'chat_get'});
             return const SizedBox();
           }
+          if (_waitAdd != null && chatPrefs.seq > _waitAdd!) {
+            if (chatPrefs.error == null) {
+              _adding = '';
+              _form.clear();
+            }
+            _waitAdd = null;
+          }
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (chatPrefs.error != null)
               Padding(padding: const EdgeInsets.only(bottom: 10), child: t(chatPrefs.error!, style: body.copyWith(color: p.bad))),
@@ -229,8 +289,7 @@ class ChatSourcesPage extends StatelessWidget {
                   }),
                   Btn('新增', () {
                     Bridge.send({'cmd': 'chat_add', 'source': {'kind': _adding, ..._form}});
-                    _adding = '';
-                    _form.clear();
+                    _waitAdd = chatPrefs.seq; // 成功才清空，失敗時留著讓使用者改
                   }, kind: BtnKind.main),
                 ]),
             ]),

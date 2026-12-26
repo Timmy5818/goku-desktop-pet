@@ -120,6 +120,14 @@ description: 開發、修改、測試、打包或發布「筋斗雲」時使用�
 - 測 SSH 不用真的主機：做一個假的 `ssh`（略過 `-o -J -R`，把 `--` 後面交給 `bash -c`）放在 PATH 最前面。
 - **測完要刪掉測試留下的 Claude 對話**（`~/.claude/projects/` 裡測試資料夾那幾個），不然會出現在使用者的清單裡。
 
+### 選單列、翻譯、匯入匯出（2026-12-26）
+
+- **macOS 上方選單列**：Dart 組好整份（已翻譯）交給 Swift 的 `AppMenu`（`MainFlutterWindow.swift`）。聊天視窗在 `chat.dart` 的 `chatMenu()`，設定視窗在 `shell.dart` 的 `settingsMenu()`；共用的在 `menu.dart`。系統動作用 `role`（拷貝、最小化…），其他 id 送回 Dart；Swift 能直接做的（刪除確認、搜尋框、改標題、新增來源）在 `menuAction` 攔下。
+- 管家打開畫面時給 `-AppleLanguages (zh-Hant|ja|en)`（`Config::ui_args`），Info.plist 有 `CFBundleLocalizations`，系統自己加的項目（聽寫、全螢幕、側邊欄）才會跟著語言。`NSWindow.allowsAutomaticWindowTabbing = false`。
+- **翻譯**：Dart 用 `tr()`，Swift 用 `L()`，兩邊讀同一份 `app/assets/i18n.json`（Swift 從 App.framework 的 flutter_assets 讀）。有數字或名稱的用 rules。新增文字要補日文和英文；字典一行一條（別用 indent 重排整份）。
+- **聊天匯入匯出**：`src/chat/backup.rs`，zip（`.chatbackup`）＝ `chat-backup.json`（chat.json＋聊天相關設定＋勾選時的 API 金鑰明碼）＋`icons/`＋`chats/`。實測：`KINTOUN_DIR=暫存 cargo test --release backup -- --ignored --test-threads=1`（會碰鑰匙圈，測完自己刪）。
+- 開發截圖：`KINTOUN_CHAT_SHOT=資料夾` 每 3 秒存聊天畫面（Flutter 畫的部分，不含系統側欄）。
+
 ## 常做的事
 
 **改內建台詞**：改 `config.rs` 的 `Profile::default()` → `tools/make_font.py <NotoSansJP[wght].ttf> <NotoSansTC[wght].ttf>` → `cargo test`。內嵌的字型只是系統缺字時的備用。

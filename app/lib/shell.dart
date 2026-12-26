@@ -1,4 +1,5 @@
 // 設定視窗的骨架：左邊浮起的側欄、上面的工具列、中間的內容，以及蓋在上面的小視窗。
+import 'dart:io';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'bridge.dart';
 import 'glass.dart';
 import 'children.dart';
 import 'i18n.dart';
+import 'menu.dart';
 import 'model.dart';
 import 'pages.dart';
 import 'settings_chat.dart';
@@ -59,6 +61,8 @@ class ShellState {
 
   void go(String k) {
     tab = k;
+    // 聊天的設定可能在聊天視窗那邊被改過：每次打開都重新讀
+    if (k.startsWith('c_')) chatPrefs.loaded = false;
     sure = ask = '';
     if (body.hasClients) body.jumpTo(0);
     model.changed();
@@ -211,8 +215,8 @@ class Side extends StatelessWidget {
             const SizedBox(height: 11),
             HoverBox(
               onTap: () {
-                shell.go('misc');
-                WidgetsBinding.instance.addPostFrameCallback((_) => shell.body.animateTo(260, duration: const Duration(milliseconds: 200), curve: Curves.easeOut));
+                shell.go(shell.area == 'chat' ? 'c_general' : 'misc');
+                WidgetsBinding.instance.addPostFrameCallback((_) => shell.body.animateTo(shell.area == 'chat' ? 0 : 260, duration: const Duration(milliseconds: 200), curve: Curves.easeOut));
               },
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 ico('globe', 15, p.blue),
@@ -239,7 +243,8 @@ class NavItem extends StatelessWidget {
                   dark: p.dark,
                   height: 36,
                   radius: 10,
-                  tint: p.dark ? const Color(0x33ffffff) : const Color(0xe6ffffff),
+                  // 跟 BetterDisplay 一樣：選到的是明顯的灰底
+                  tint: p.dark ? const Color(0x47ffffff) : const Color(0x29000000),
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(children: [
                     ico(icon ?? k, 20, p.blue),
@@ -576,4 +581,63 @@ class _WinCloseState extends State<WinClose> {
           ),
         ),
       );
+}
+
+// ───────────────────────── 上方選單列（macOS） ─────────────────────────
+
+String _menuKey = '';
+
+/// 設定視窗的選單：依語言、目前在哪一區、哪一頁組好交給系統
+void settingsMenu() {
+  if (!Platform.isMacOS || !model.ready) return;
+  final nav = Side.nav;
+  final key = '$lang|${shell.area}|${shell.tab}|${model.c['scale']}|$hasChat|$hasPet';
+  if (key == _menuKey) return;
+  _menuKey = key;
+  final scale = (model.c['scale'] as num? ?? 100).toInt();
+  Win.menu([
+    appMenu(quitTitle: '關閉設定', settings: false),
+    editMenu([]),
+    {
+      'title': tr('顯示'),
+      'items': [
+        mi('zoomIn', '放大', key: '+', enabled: scale < 200),
+        mi('zoomOut', '縮小', key: '-', enabled: scale > 75),
+        mi('zoomReset', '實際大小', key: '0', enabled: scale != 100),
+      ],
+    },
+    {
+      'title': tr('前往'),
+      'items': [
+        if (hasChat && hasPet) mi('area:', '所有設定', key: '['),
+        if (hasChat && hasPet) mi('area:chat', '聊天', on: shell.area == 'chat'),
+        if (hasChat && hasPet) mi('area:pet', '桌面寵物', on: shell.area == 'pet'),
+        if (hasChat && hasPet && shell.area.isNotEmpty) sepItem,
+        if (shell.area.isNotEmpty)
+          for (final (i, (k, n, _)) in nav.indexed) mi('tab:$k', n, key: i < 9 ? '${i + 1}' : '', on: shell.tab == k),
+      ],
+    },
+    windowMenu(),
+    helpMenu(),
+  ]);
+}
+
+void settingsMenuAction(String id) {
+  if (id.startsWith('area:')) return shell.goArea(id.substring(5));
+  if (id.startsWith('tab:')) return shell.go(id.substring(4));
+  switch (id) {
+    case 'quitAll':
+      Bridge.send({'cmd': 'quit_all'});
+    case 'help':
+      Bridge.send({'cmd': 'link', 'to': 'repo'});
+    case 'issue':
+      Bridge.send({'cmd': 'link', 'to': 'issues'});
+    case 'releases':
+      Bridge.send({'cmd': 'link', 'to': 'release'});
+    case 'zoomIn' || 'zoomOut' || 'zoomReset':
+      final s = (model.c['scale'] as num? ?? 100).toInt();
+      model.c['scale'] = id == 'zoomReset' ? 100 : (s + (id == 'zoomIn' ? 10 : -10)).clamp(75, 200);
+      model.save();
+      Win.fit();
+  }
 }

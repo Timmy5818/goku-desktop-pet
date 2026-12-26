@@ -6,6 +6,7 @@
 
 mod acp;
 mod api;
+pub mod backup;
 pub mod approve;
 mod claude;
 mod git;
@@ -30,6 +31,12 @@ use std::{
 #[derive(Deserialize, Debug)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 enum Cmd {
+    /// 選單「結束筋斗雲」：連桌面寵物一起結束
+    QuitAll,
+    /// 選單「放大／縮小文字」
+    Font {
+        size: u32,
+    },
     Ready,
     /// 打開設定視窗的「聊天」那一區
     Settings,
@@ -158,6 +165,7 @@ impl Ui {
         let mut child = Command::new(exe)
             .env("KINTOUN_UI", "chat")
             .envs(crate::config::Config::load().0.glass_env())
+            .args(crate::config::Config::load().0.ui_args())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(if cfg!(debug_assertions) {
@@ -338,7 +346,12 @@ fn ui_config() -> Value {
         "font": c.chat_font,
         "sendKey": c.send_key,
         "speechLang": c.speech_lang,
-        "hotkey": if c.hotkey { c.hotkey_keys } else { String::new() },
+        "hotkey": if c.hotkey { c.hotkey_keys.clone() } else { String::new() },
+        "lang": match crate::i18n::Lang::pick(&c.lang) {
+            crate::i18n::Lang::Zh => "zh",
+            crate::i18n::Lang::Ja => "ja",
+            crate::i18n::Lang::En => "en",
+        },
     })
 }
 
@@ -502,6 +515,13 @@ impl Chat {
                 });
             }
         }
+    }
+
+    /// 目前的來源不見了：回到本機 Claude Code 的空白對話
+    fn reset_source(&mut self) {
+        self.stop();
+        self.cur = Cur::new("local-claude", home());
+        self.ui.call("history", &json!({"id": null, "cwd": self.cur.cwd, "source": "local-claude", "messages": []}));
     }
 
     fn stop(&mut self) {
@@ -937,6 +957,11 @@ impl Chat {
     }
 
     fn cmd(&mut self, c: Cmd) {
+        // 設定視窗剛改過 chat.json（還沒被每秒的檢查看到）：先讀新的，免得等一下存檔把它蓋掉
+        let disk = std::fs::read(prefs::Prefs::file()).unwrap_or_default();
+        if !disk.is_empty() && disk != serde_json::to_vec_pretty(&self.prefs).unwrap_or_default() {
+            self.prefs = prefs::Prefs::load();
+        }
         match c {
             Cmd::Ready => {
                 self.ui.call("config", &ui_config());
@@ -1191,13 +1216,17 @@ impl Chat {
                 // 請桌面寵物那隻打開設定，直接到「聊天」那一區
                 let _ = std::fs::write(crate::config::dir().join("open-settings"), "settings:chat");
             }
+            Cmd::QuitAll => {
+                let _ = std::fs::write(crate::config::dir().join("open-settings"), "quit");
+            }
+            Cmd::Font { size } => {
+                let _ = std::fs::write(crate::config::dir().join("open-settings"), format!("chat_font:{}", size.clamp(12, 20)));
+            }
             Cmd::RemoveSource { source } => {
                 if self.prefs.remove_source(&source) {
                     self.lists.remove(&source);
                     if self.cur.source == source {
-                        self.stop();
-                        self.cur = Cur::new("local-claude", home());
-                        self.ui.call("history", &json!({"id": null, "cwd": self.cur.cwd, "source": "local-claude", "messages": []}));
+                        self.reset_source();
                     }
                     self.sessions();
                 }
@@ -1333,8 +1362,18 @@ pub fn run(mode: &str) {
             seen = now;
             let mine = serde_json::to_vec_pretty(&chat.prefs).unwrap_or_default();
             if seen != mine {
+                let old = (chat.prefs.model.clone(), chat.prefs.effort.clone(), chat.prefs.mode.clone());
                 chat.prefs = prefs::Prefs::load();
-                chat.sessions();
+                // 設定視窗改了預設模型／思考／權限：下面的選單跟著換，正在跑的 claude 下次送出時用新的
+                if old != (chat.prefs.model.clone(), chat.prefs.effort.clone(), chat.prefs.mode.clone()) {
+                    chat.ui.call("opts", &chat.opts_json());
+                    chat.stop();
+                }
+                // 目前的來源被移除了：回到第一個來源
+                if chat.source(&chat.cur.source).is_none() {
+                    chat.reset_source();
+                }
+                chat.refresh();
             }
         }
     }

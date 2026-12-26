@@ -181,6 +181,19 @@ pub struct Config {
 
 impl Config {
     /// 開畫面程式時要帶的環境變數：玻璃效果與畫圖引擎
+    /// 畫面程式的參數：macOS 用 -AppleLanguages 讓系統自己的字（選單裡的聽寫、存檔視窗…）跟著介面語言
+    pub fn ui_args(&self) -> Vec<String> {
+        if !cfg!(target_os = "macos") {
+            return Vec::new();
+        }
+        let l = match crate::i18n::Lang::pick(&self.lang) {
+            crate::i18n::Lang::Zh => "zh-Hant",
+            crate::i18n::Lang::Ja => "ja",
+            crate::i18n::Lang::En => "en",
+        };
+        vec!["-AppleLanguages".into(), format!("({l})")]
+    }
+
     pub fn glass_env(&self) -> Vec<(&'static str, &'static str)> {
         let full = self.glass != "lite";
         let mut v = vec![("KINTOUN_GLASS", if full { "full" } else { "lite" })];

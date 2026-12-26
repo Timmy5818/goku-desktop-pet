@@ -41,6 +41,12 @@ class Win {
   static Future<void> title() => _ch.invokeMethod('title', {'title': name});
   static Future<void> focus() => _ch.invokeMethod('focus');
 
+  /// 上方選單列（macOS）：整份交給系統；點了的 id 送回 onMenu
+  static Future<void> menu(List<Map<String, dynamic>> spec) => _ch.invokeMethod('menu', spec);
+  static void onMenu(void Function(String id) f) => _ch.setMethodCallHandler((c) async {
+        if (c.method == 'menu') f('${c.arguments}');
+      });
+
   /// macOS 的標題列藏起來了，按住空白處可以拉動視窗
   static Future<void> drag() async {
     if (Platform.isMacOS) await _ch.invokeMethod('drag');

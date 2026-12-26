@@ -16,14 +16,14 @@ pub struct Log {
     pub messages: Vec<Value>,
 }
 
-fn ok(s: &str) -> bool {
+pub(crate) fn ok(s: &str) -> bool {
     !s.is_empty()
         && s.len() < 120
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn dir(source: &str) -> Option<PathBuf> {
+pub(crate) fn dir(source: &str) -> Option<PathBuf> {
     ok(source).then(|| crate::config::dir().join("chats").join(source))
 }
 

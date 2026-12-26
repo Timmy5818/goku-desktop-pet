@@ -13,6 +13,7 @@ class MainFlutterWindow: NSWindow {
 
   override func awakeFromNib() {
     ImpellerSwitch.apply()
+    NSWindow.allowsAutomaticWindowTabbing = false // 不要系統自己加的「顯示標籤頁列」
     // 聊天視窗：側欄、工具列用系統元件
     if ProcessInfo.processInfo.environment["KINTOUN_UI"] == "chat" {
       chat = ChatWindowParts(window: self)
@@ -52,6 +53,9 @@ class MainFlutterWindow: NSWindow {
         self.title = a["title"] as? String ?? ""
       case "focus":
         self.front()
+      case "menu":
+        AppMenu.shared.send = { id in ch.invokeMethod("menu", arguments: id) }
+        AppMenu.shared.build(call.arguments as? [[String: Any]] ?? [])
       case "drag":
         if let e = NSApp.currentEvent { self.performDrag(with: e) }
       default:
@@ -245,6 +249,17 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
         self?.setTitle(a["text"] as? String ?? "", editable: a["editable"] as? Bool ?? false)
       } else if call.method == "menu", let a = call.arguments as? [String: Any] {
         return self?.popMenu(a, result) ?? result(-1)
+      } else if call.method == "menu", let spec = call.arguments as? [[String: Any]] {
+        AppMenu.shared.send = { [weak self] id in self?.menuAction(id) }
+        AppMenu.shared.build(spec)
+      } else if call.method == "lang", let l = call.arguments as? String {
+        uiLang = l
+      } else if call.method == "font", let f = call.arguments as? Double {
+        let k = CGFloat(f / 14)
+        if k != chatFontScale {
+          chatFontScale = k
+          self?.applyFont()
+        }
       } else if call.method == "appearance", let t = call.arguments as? String {
         NSApp.appearance = t == "dark" ? NSAppearance(named: .darkAqua) : t == "light" ? NSAppearance(named: .aqua) : nil
       } else if call.method == "clearFind" {
@@ -293,7 +308,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     window.contentViewController = flutterOnly ? vc : split
     if !flutterOnly { window.styleMask.insert(.fullSizeContentView) }
     window.titleVisibility = .hidden
-    window.title = "筋斗雲"
+    window.title = L("筋斗雲")
     window.toolbarStyle = .unified
     let tb = NSToolbar(identifier: "chat")
     tb.delegate = self
@@ -383,6 +398,30 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
   }
 
   /// 開新對話（選 AI）時，右上角的搜尋和選單先藏起來
+  /// 選單列點的：系統這邊能做的直接做，其他交給 Dart
+  private func menuAction(_ id: String) {
+    switch id {
+    case "new": newChat()
+    case "askDelete": askDelete()
+    case "addSSH": addSSH()
+    case "addAPI": addAPI()
+    case "addACP": addACP()
+    case "find":
+      if let f = window?.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == "find" })?.view, f.window != nil {
+        window?.makeFirstResponder(f)
+      }
+    case "search": side.focusSearch()
+    case "renameTitle":
+      if titleField.isEditable { window?.makeFirstResponder(titleField) }
+    default: ch.invokeMethod("menu", arguments: id)
+    }
+  }
+
+  private func applyFont() {
+    titleField.font = .systemFont(ofSize: 13 * chatFontScale, weight: .semibold)
+    side.refont()
+  }
+
   private func chrome(_ picking: Bool) {
     guard let tb = window?.toolbar else { return }
     for it in tb.items where it.itemIdentifier == ID.find || it.itemIdentifier == ID.more {
@@ -396,7 +435,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     p.canChooseFiles = false
     p.canChooseDirectories = true
     p.canCreateDirectories = true
-    p.message = "選 AI 要工作的專案資料夾"
+    p.message = L("選 AI 要工作的專案資料夾")
     p.beginSheetModal(for: w) { r in result(r == .OK ? p.url?.path : nil) }
   }
 
@@ -406,7 +445,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     p.allowsMultipleSelection = true
     p.canChooseDirectories = false
     if images { p.allowedContentTypes = [.image] }
-    p.message = images ? "選要一起送出的圖片" : "選要一起送出的檔案"
+    p.message = images ? L("選要一起送出的圖片") : L("選要一起送出的檔案")
     p.beginSheetModal(for: w) { r in result(r == .OK ? p.urls.map { $0.path } : nil) }
   }
 
@@ -420,11 +459,11 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
   @objc private func askDelete() {
     guard let w = window else { return }
     let a = NSAlert()
-    a.messageText = "刪除這段對話？"
-    a.informativeText = "對話紀錄會移到垃圾桶，需要時可以從垃圾桶救回來。"
+    a.messageText = L("刪除這段對話？")
+    a.informativeText = L("對話紀錄會移到垃圾桶，需要時可以從垃圾桶救回來。")
     a.alertStyle = .warning
-    a.addButton(withTitle: "刪除").hasDestructiveAction = true
-    a.addButton(withTitle: "取消")
+    a.addButton(withTitle: L("刪除")).hasDestructiveAction = true
+    a.addButton(withTitle: L("取消"))
     a.beginSheetModal(for: w) { [weak self] r in
       if r == .alertFirstButtonReturn { self?.ch.invokeMethod("deleteCur", arguments: nil) }
     }
@@ -451,7 +490,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     titleField.stringValue = t
     titleField.isEditable = editable
     titleField.isSelectable = editable
-    titleField.toolTip = editable ? "點一下改名字" : nil
+    titleField.toolTip = editable ? L("點一下改名字") : nil
   }
 
   @objc private func titleDone() {
@@ -471,22 +510,22 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
 
   // ── 新增來源：SSH 遠端、自訂 AI 網址、其他 ACP 指令 ──
   @objc private func addSSH() {
-    side.form("新增 SSH 來源", "連到 VPS 等主機，直接用那台已經裝好、登入好的 Claude Code。連線沿用你的 ~/.ssh/config（要能免密碼登入）。",
-              [("名稱", "例如：家裡 VPS", false), ("主機", "user@host 或 ~/.ssh/config 的別名", false), ("跳板（可空白）", "例如 user@jump-host", false)]) { [weak self] v in
+    side.form(L("新增 SSH 來源"), L("連到 VPS 等主機，直接用那台已經裝好、登入好的 Claude Code。連線沿用你的 ~/.ssh/config（要能免密碼登入）。"),
+              [(L("名稱"), L("例如：家裡 VPS"), false), (L("主機"), L("user@host 或 ~/.ssh/config 的別名"), false), (L("跳板（可空白）"), L("例如 user@jump-host"), false)]) { [weak self] v in
       self?.ch.invokeMethod("addSource", arguments: ["kind": "ssh", "name": v[0], "host": v[1], "jump": v[2]])
     }
   }
 
   @objc private func addAPI() {
-    side.form("新增 AI 網址", "OpenAI 相容的網址（例如自己架的 Ollama、LM Studio 或其他服務）。金鑰存在系統鑰匙圈。",
-              [("名稱", "例如：家裡的 Ollama", false), ("網址", "https://…/v1 或 http://localhost:11434/v1", false), ("模型", "例如 llama3.1", false), ("金鑰（可空白）", "", true)]) { [weak self] v in
+    side.form(L("新增 AI 網址"), L("OpenAI 相容的網址（例如自己架的 Ollama、LM Studio 或其他服務）。金鑰存在系統鑰匙圈。"),
+              [(L("名稱"), L("例如：家裡的 Ollama"), false), (L("網址"), L("https://…/v1 或 http://localhost:11434/v1"), false), (L("模型"), L("例如 llama3.1"), false), (L("金鑰（可空白）"), "", true)]) { [weak self] v in
       self?.ch.invokeMethod("addSource", arguments: ["kind": "api", "name": v[0], "url": v[1], "model": v[2], "key": v[3]])
     }
   }
 
   @objc private func addACP() {
-    side.form("新增 ACP 指令", "其他支援 Agent Client Protocol 的 AI 指令。",
-              [("名稱", "例如：Gemini CLI", false), ("指令", "例如 gemini --experimental-acp", false)]) { [weak self] v in
+    side.form(L("新增 ACP 指令"), L("其他支援 Agent Client Protocol 的 AI 指令。"),
+              [(L("名稱"), L("例如：Gemini CLI"), false), (L("指令"), L("例如 gemini --experimental-acp"), false)]) { [weak self] v in
       self?.ch.invokeMethod("addSource", arguments: ["kind": "acp", "name": v[0], "command": v[1]])
     }
   }
@@ -518,23 +557,23 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
     switch id {
     case ID.list:
       let it = NSMenuToolbarItem(itemIdentifier: id)
-      it.image = img("plus.rectangle.on.folder", "新增來源")
+      it.image = img("plus.rectangle.on.folder", L("新增來源"))
       it.showsIndicator = false
       let m = NSMenu()
-      for (t, a) in [("新增 SSH 來源…", #selector(addSSH)), ("新增 AI 網址…", #selector(addAPI)), ("新增 ACP 指令…", #selector(addACP))] {
+      for (t, a) in [(L("新增 SSH 來源…"), #selector(addSSH)), (L("新增 AI 網址…"), #selector(addAPI)), (L("新增 ACP 指令…"), #selector(addACP))] {
         let x = NSMenuItem(title: t, action: a, keyEquivalent: "")
         x.target = self
         m.addItem(x)
       }
       it.menu = m
-      it.label = "來源"
+      it.label = L("來源")
       return it
     case ID.new:
       let it = NSToolbarItem(itemIdentifier: id)
       it.target = self
       it.action = #selector(newChat)
-      it.image = img("plus", "新對話")
-      it.label = "新對話"
+      it.image = img("plus", L("新對話"))
+      it.label = L("新對話")
       it.isBordered = true
       return it
     case ID.find:
@@ -545,30 +584,30 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
       // 看得到外框的搜尋框
       f.isBezeled = true
       f.bezelStyle = .roundedBezel
-      f.placeholderString = "搜尋這段對話"
+      f.placeholderString = L("搜尋這段對話")
       f.sendsSearchStringImmediately = true
       f.target = self
       f.action = #selector(found(_:))
       f.translatesAutoresizingMaskIntoConstraints = false
       f.widthAnchor.constraint(equalToConstant: 200).isActive = true
       it.view = f
-      it.label = "搜尋"
+      it.label = L("搜尋")
       return it
     case ID.act:
       let it = NSToolbarItem(itemIdentifier: id)
       it.target = self
       it.action = #selector(askDelete)
-      it.image = img("trash", "刪除")
-      it.label = "刪除"
+      it.image = img("trash", L("刪除"))
+      it.label = L("刪除")
       it.isBordered = true
       return it
     case ID.more:
       let it = NSMenuToolbarItem(itemIdentifier: id)
-      it.image = img("ellipsis", "更多")
-      it.label = "更多"
+      it.image = img("ellipsis", L("更多"))
+      it.label = L("更多")
       it.showsIndicator = false
       let m = NSMenu()
-      for (t, a) in [("Git 面板", #selector(gitPanel)), ("在 Finder 中顯示資料夾", #selector(reveal)), ("-", nil), ("複製整段對話", #selector(copyAll)), ("-", nil), ("設定…", #selector(openSettings)), ("-", nil), ("刪除這段對話…", #selector(askDelete))] as [(String, Selector?)] {
+      for (t, a) in [(L("Git 面板"), #selector(gitPanel)), (L("在 Finder 中顯示資料夾"), #selector(reveal)), ("-", nil), (L("複製整段對話"), #selector(copyAll)), ("-", nil), (L("設定…"), #selector(openSettings)), ("-", nil), (L("刪除這段對話…"), #selector(askDelete))] as [(String, Selector?)] {
         if t == "-" { m.addItem(.separator()); continue }
         let x = NSMenuItem(title: t, action: a, keyEquivalent: "")
         x.target = self
@@ -587,7 +626,7 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
       titleField.widthAnchor.constraint(lessThanOrEqualToConstant: 280).isActive = true
       titleField.widthAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
       it.view = titleField
-      it.label = "標題"
+      it.label = L("標題")
       return it
     default:
       return NSToolbarItem(itemIdentifier: id)
@@ -615,19 +654,59 @@ final class SideNode: NSObject {
 
 /// 左邊側欄：搜尋框＋依「來源」（本機 Claude Code、VPS、agy…）折疊的對話清單。
 /// 來源可以按右鍵換圖示、改名字。
+/// 介面語言（zh／ja／en）：一開始看 -AppleLanguages（管家打開時給的），之後 Dart 會再送來
+var uiLang: String = {
+  let l = UserDefaults.standard.stringArray(forKey: "AppleLanguages")?.first ?? "zh"
+  return l.hasPrefix("ja") ? "ja" : l.hasPrefix("en") ? "en" : "zh"
+}()
+
+/// 翻譯：跟 Flutter 用同一份字典（App.framework 裡的 assets/i18n.json）
+private let i18n: (dict: [String: [String]], rules: [(NSRegularExpression, String, String)]) = {
+  guard let fw = Bundle.main.privateFrameworksURL?.appendingPathComponent("App.framework/Resources/flutter_assets/assets/i18n.json"),
+        let data = try? Data(contentsOf: fw),
+        let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return ([:], []) }
+  let dict = j["dict"] as? [String: [String]] ?? [:]
+  let rules = (j["rules"] as? [[String]] ?? []).compactMap { r -> (NSRegularExpression, String, String)? in
+    guard r.count == 3, let re = try? NSRegularExpression(pattern: r[0]) else { return nil }
+    return (re, r[1], r[2])
+  }
+  return (dict, rules)
+}()
+
+func L(_ s: String) -> String {
+  if uiLang == "zh" { return s }
+  let i = uiLang == "ja" ? 0 : 1
+  if let v = i18n.dict[s], v.count > i { return v[i] }
+  let ns = s as NSString
+  for (re, ja, en) in i18n.rules {
+    guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { continue }
+    var out = i == 0 ? ja : en
+    for g in stride(from: m.numberOfRanges - 1, through: 1, by: -1) {
+      let r = m.range(at: g)
+      out = out.replacingOccurrences(of: "$\(g)", with: r.location == NSNotFound ? "" : L(ns.substring(with: r)))
+    }
+    return out
+  }
+  return s
+}
+
+/// 設定裡的聊天文字大小（14 = 原本），側欄和標題跟著縮放
+var chatFontScale: CGFloat = 1
+
 final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
   var send: ((String, Any?) -> Void)?
   private var roots: [SideNode] = []
   private var collapsed: Set<String> = []
   private let outline = NSOutlineView()
   private var quiet = false
+  private let searchField = NSSearchField()
 
   override func loadView() {
     let root = NSView()
-    let search = NSSearchField()
+    let search = searchField
     search.isBezeled = true
     search.bezelStyle = .roundedBezel
-    search.placeholderString = "搜尋對話"
+    search.placeholderString = L("搜尋對話")
     search.sendsSearchStringImmediately = true
     search.target = self
     search.action = #selector(searched(_:))
@@ -670,14 +749,24 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
 
   @objc private func searched(_ f: NSSearchField) { send?("search", f.stringValue) }
 
+  func focusSearch() { view.window?.makeFirstResponder(searchField) }
+
   func clear() {
     quiet = true
     outline.deselectAll(nil)
     quiet = false
   }
 
+  private var last: ([[String: Any]], String?) = ([], nil)
+  /// 文字大小改了：用上次的資料重畫一次
+  func refont() {
+    let sel = outline.selectedRow >= 0 ? (outline.item(atRow: outline.selectedRow) as? SideNode)?.key : last.1
+    set(last.0, sel: sel)
+  }
+
   /// Dart 送來的：[{id, name, symbol, image?, collapsed, rows:[{group}|{key,title,date}]}]
   func set(_ sources: [[String: Any]], sel: String?) {
+    last = (sources, sel)
     quiet = true
     let top = outline.enclosingScrollView?.contentView.bounds.origin
     roots = sources.map { s in
@@ -724,9 +813,9 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
 
   func outlineView(_ o: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
     switch (item as? SideNode)?.kind {
-    case .source: return 34
-    case .group: return 22
-    default: return 52
+    case .source: return (34 * chatFontScale).rounded()
+    case .group: return (22 * chatFontScale).rounded()
+    default: return (52 * chatFontScale).rounded()
     }
   }
 
@@ -767,7 +856,7 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     func walk(_ v: NSView) {
       for s in v.subviews {
         if let b = s as? NSButton, b.identifier == NSOutlineView.showHideButtonIdentifier {
-          b.font = .systemFont(ofSize: 12, weight: .medium)
+          b.font = .systemFont(ofSize: 12 * chatFontScale, weight: .medium)
         }
         walk(s)
       }
@@ -803,7 +892,7 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
       }
       icon.imageScaling = .scaleProportionallyUpOrDown
       icon.translatesAutoresizingMaskIntoConstraints = false
-      let t = label(n.title, .systemFont(ofSize: 13, weight: .semibold), .secondaryLabelColor)
+      let t = label(n.title, .systemFont(ofSize: 13 * chatFontScale, weight: .semibold), .secondaryLabelColor)
       for x in [icon, t] as [NSView] { v.addSubview(x) }
       // 不設成 v.textField：分段標題的字系統會強制改小
       NSLayoutConstraint.activate([
@@ -816,7 +905,7 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
         t.centerYAnchor.constraint(equalTo: v.centerYAnchor, constant: 1),
       ])
     case .group:
-      let t = label(n.title, .systemFont(ofSize: 11, weight: .medium), .secondaryLabelColor)
+      let t = label(n.title, .systemFont(ofSize: 11 * chatFontScale, weight: .medium), .secondaryLabelColor)
       v.addSubview(t)
       NSLayoutConstraint.activate([
         t.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 10),
@@ -824,8 +913,8 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
         t.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -3),
       ])
     case .session:
-      let t = label(n.title, .systemFont(ofSize: 13, weight: .semibold))
-      let d = label(n.date, .systemFont(ofSize: 11), .secondaryLabelColor)
+      let t = label(n.title, .systemFont(ofSize: 13 * chatFontScale, weight: .semibold))
+      let d = label(n.date, .systemFont(ofSize: 11 * chatFontScale), .secondaryLabelColor)
       for x in [t, d] { v.addSubview(x) }
       v.textField = t
       NSLayoutConstraint.activate([
@@ -836,7 +925,7 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
       ])
       // 釘選的：圖釘放在標題前面（跟 Siri 一樣）
       if n.pinned {
-        let pin = NSImageView(image: NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "已釘選")!)
+        let pin = NSImageView(image: NSImage(systemSymbolName: "pin.fill", accessibilityDescription: L("已釘選"))!)
         pin.contentTintColor = .labelColor
         pin.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
         pin.translatesAutoresizingMaskIntoConstraints = false
@@ -866,7 +955,7 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     guard row >= 0, let n = outline.item(atRow: row) as? SideNode else { menuSource = nil; return }
     menuSource = n
     if n.kind == .session {
-      for (t, a) in [("重新命名…", #selector(renameSession)), ("在新視窗中打開", #selector(newWindow)), (n.pinned ? "取消釘選" : "釘選", #selector(pin)), ("-", nil), ("刪除…", #selector(delete))] as [(String, Selector?)] {
+      for (t, a) in [(L("重新命名…"), #selector(renameSession)), (L("在新視窗中打開"), #selector(newWindow)), (n.pinned ? L("取消釘選") : L("釘選"), #selector(pin)), ("-", nil), (L("刪除…"), #selector(delete))] as [(String, Selector?)] {
         if t == "-" { menu.addItem(.separator()); continue }
         let it = NSMenuItem(title: t, action: a, keyEquivalent: "")
         it.target = self
@@ -875,15 +964,15 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
       return
     }
     guard n.kind == .source else { return }
-    var items: [(String, Selector?)] = [("在這裡開新對話", #selector(newHere))]
-    if n.remote { items.append(("重新整理", #selector(refresh))) }
-    items += [("-", nil), ("更換圖示…", #selector(pickIcon)), ("使用預設圖示", #selector(resetIcon)), ("重新命名…", #selector(rename))]
-    if n.removable { items += [("-", nil), ("移除這個來源…", #selector(removeSource))] }
+    var items: [(String, Selector?)] = [(L("在這裡開新對話"), #selector(newHere))]
+    if n.remote { items.append((L("重新整理"), #selector(refresh))) }
+    items += [("-", nil), (L("更換圖示…"), #selector(pickIcon)), (L("使用預設圖示"), #selector(resetIcon)), (L("重新命名…"), #selector(rename))]
+    if n.removable { items += [("-", nil), (L("移除這個來源…"), #selector(removeSource))] }
     for (t, a) in items {
       if t == "-" { menu.addItem(.separator()); continue }
       let it = NSMenuItem(title: t, action: a, keyEquivalent: "")
       it.target = self
-      it.isEnabled = t != "使用預設圖示" || n.image != nil
+      it.isEnabled = t != L("使用預設圖示") || n.image != nil
       menu.addItem(it)
     }
   }
@@ -899,10 +988,10 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
   @objc private func removeSource() {
     guard let n = menuSource, let w = view.window else { return }
     let a = NSAlert()
-    a.messageText = "移除「\(n.title)」？"
-    a.informativeText = "只會從側欄移除，不會刪除那邊的對話紀錄。"
-    a.addButton(withTitle: "移除").hasDestructiveAction = true
-    a.addButton(withTitle: "取消")
+    a.messageText = L("移除「\(n.title)」？")
+    a.informativeText = L("只會從側欄移除，不會刪除那邊的對話紀錄。")
+    a.addButton(withTitle: L("移除")).hasDestructiveAction = true
+    a.addButton(withTitle: L("取消"))
     a.beginSheetModal(for: w) { [weak self] r in
       if r == .alertFirstButtonReturn { self?.send?("removeSource", n.key) }
     }
@@ -913,8 +1002,8 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     guard let w = view.window else { return result(nil) }
     let a = NSAlert()
     a.messageText = title
-    a.addButton(withTitle: "好")
-    a.addButton(withTitle: "取消")
+    a.addButton(withTitle: L("好"))
+    a.addButton(withTitle: L("取消"))
     let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
     f.stringValue = value
     a.accessoryView = f
@@ -930,8 +1019,8 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     let a = NSAlert()
     a.messageText = title
     a.informativeText = info
-    a.addButton(withTitle: "新增")
-    a.addButton(withTitle: "取消")
+    a.addButton(withTitle: L("新增"))
+    a.addButton(withTitle: L("取消"))
     let stack = NSStackView()
     stack.orientation = .vertical
     stack.alignment = .leading
@@ -939,7 +1028,7 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     var inputs: [NSTextField] = []
     for (label, hint, secure) in fields {
       let l = NSTextField(labelWithString: label)
-      l.font = .systemFont(ofSize: 11)
+      l.font = .systemFont(ofSize: 11 * chatFontScale)
       l.textColor = .secondaryLabelColor
       let f: NSTextField = secure ? NSSecureTextField(frame: .zero) : NSTextField(frame: .zero)
       f.placeholderString = hint
@@ -969,16 +1058,16 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
 
   @objc private func renameSession() {
     guard let n = menuSource else { return }
-    ask("重新命名對話", n.title) { [weak self] s in self?.send?("retitleSession", ["id": n.key, "title": s]) }
+    ask(L("重新命名對話"), n.title) { [weak self] s in self?.send?("retitleSession", ["id": n.key, "title": s]) }
   }
 
   @objc private func delete() {
     guard let n = menuSource, let w = view.window else { return }
     let a = NSAlert()
-    a.messageText = "刪除「\(n.title)」？"
-    a.informativeText = "對話紀錄會移到垃圾桶，需要時可以從垃圾桶救回來。"
-    a.addButton(withTitle: "刪除").hasDestructiveAction = true
-    a.addButton(withTitle: "取消")
+    a.messageText = L("刪除「\(n.title)」？")
+    a.informativeText = L("對話紀錄會移到垃圾桶，需要時可以從垃圾桶救回來。")
+    a.addButton(withTitle: L("刪除")).hasDestructiveAction = true
+    a.addButton(withTitle: L("取消"))
     a.beginSheetModal(for: w) { [weak self] r in
       if r == .alertFirstButtonReturn { self?.send?("delete", n.key) }
     }
@@ -988,8 +1077,8 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     guard let w = view.window else { return }
     let a = NSAlert()
     a.messageText = title
-    a.addButton(withTitle: "好")
-    a.addButton(withTitle: "取消")
+    a.addButton(withTitle: L("好"))
+    a.addButton(withTitle: L("取消"))
     let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
     f.stringValue = value
     a.accessoryView = f
@@ -1004,7 +1093,7 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
     guard let n = menuSource, let w = view.window else { return }
     let p = NSOpenPanel()
     p.allowedContentTypes = [.png, .jpeg, .tiff, .heic, .gif, .webP]
-    p.message = "選一張圖當「\(n.title)」的圖示"
+    p.message = L("選一張圖當「\(n.title)」的圖示")
     p.beginSheetModal(for: w) { [weak self] r in
       if r == .OK, let u = p.url { self?.send?("icon", ["source": n.key, "path": u.path]) }
     }
@@ -1017,7 +1106,7 @@ final class ChatSidebar: NSViewController, NSOutlineViewDataSource, NSOutlineVie
 
   @objc private func rename() {
     guard let n = menuSource else { return }
-    ask("重新命名", n.title) { [weak self] s in self?.send?("rename", ["source": n.key, "name": s]) }
+    ask(L("重新命名"), n.title) { [weak self] s in self?.send?("rename", ["source": n.key, "name": s]) }
   }
 }
 
@@ -1169,8 +1258,8 @@ final class Dictation {
     a.messageText = title
     a.informativeText = info
     a.alertStyle = .warning
-    if pane != nil { a.addButton(withTitle: "打開系統設定") }
-    a.addButton(withTitle: pane == nil ? "好" : "取消")
+    if pane != nil { a.addButton(withTitle: L("打開系統設定")) }
+    a.addButton(withTitle: pane == nil ? L("好") : L("取消"))
     a.beginSheetModal(for: w) { r in
       if let p = pane, r == .alertFirstButtonReturn,
          let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(p)") {
@@ -1182,21 +1271,21 @@ final class Dictation {
   private func start() {
     // 先看有沒有麥克風，沒有就直接說
     if AVCaptureDevice.default(for: .audio) == nil {
-      return alert("找不到麥克風", "這台電腦沒有接麥克風。接上麥克風或有麥克風的耳機後再按一次。")
+      return alert(L("找不到麥克風"), L("這台電腦沒有接麥克風。接上麥克風或有麥克風的耳機後再按一次。"))
     }
     switch SFSpeechRecognizer.authorizationStatus() {
     case .denied, .restricted:
-      return alert("沒有語音辨識的權限", "請到「系統設定 → 隱私權與安全性 → 語音辨識」打開「筋斗雲」。", pane: "Privacy_SpeechRecognition")
+      return alert(L("沒有語音辨識的權限"), L("請到「系統設定 → 隱私權與安全性 → 語音辨識」打開「筋斗雲」。"), pane: "Privacy_SpeechRecognition")
     default: break
     }
     SFSpeechRecognizer.requestAuthorization { st in
       DispatchQueue.main.async {
         guard st == .authorized else {
-          return self.alert("沒有語音辨識的權限", "請到「系統設定 → 隱私權與安全性 → 語音辨識」打開「筋斗雲」。", pane: "Privacy_SpeechRecognition")
+          return self.alert(L("沒有語音辨識的權限"), L("請到「系統設定 → 隱私權與安全性 → 語音辨識」打開「筋斗雲」。"), pane: "Privacy_SpeechRecognition")
         }
         AVCaptureDevice.requestAccess(for: .audio) { ok in
           DispatchQueue.main.async {
-            ok ? self.begin() : self.alert("沒有麥克風的權限", "請到「系統設定 → 隱私權與安全性 → 麥克風」打開「筋斗雲」。", pane: "Privacy_Microphone")
+            ok ? self.begin() : self.alert(L("沒有麥克風的權限"), L("請到「系統設定 → 隱私權與安全性 → 麥克風」打開「筋斗雲」。"), pane: "Privacy_Microphone")
           }
         }
       }
@@ -1206,18 +1295,18 @@ final class Dictation {
   private func begin() {
     let pref = lang.isEmpty ? (Locale.preferredLanguages.first ?? "zh-TW") : lang
     let rec = SFSpeechRecognizer(locale: Locale(identifier: pref)) ?? SFSpeechRecognizer(locale: Locale(identifier: "zh-TW"))
-    guard let rec = rec, rec.isAvailable else { return alert("現在不能用語音辨識", "可能是沒有網路，或這個語言不支援。") }
+    guard let rec = rec, rec.isAvailable else { return alert(L("現在不能用語音辨識"), L("可能是沒有網路，或這個語言不支援。")) }
     let req = SFSpeechAudioBufferRecognitionRequest()
     req.shouldReportPartialResults = true
     if rec.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
     request = req
     let input = engine.inputNode
     let fmt = input.outputFormat(forBus: 0)
-    guard fmt.channelCount > 0 else { return alert("找不到麥克風", "這台電腦沒有接麥克風。接上麥克風或有麥克風的耳機後再按一次。") }
+    guard fmt.channelCount > 0 else { return alert(L("找不到麥克風"), L("這台電腦沒有接麥克風。接上麥克風或有麥克風的耳機後再按一次。")) }
     input.removeTap(onBus: 0)
     input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { [weak req] buf, _ in req?.append(buf) }
     engine.prepare()
-    do { try engine.start() } catch { return alert("麥克風打不開", error.localizedDescription) }
+    do { try engine.start() } catch { return alert(L("麥克風打不開"), error.localizedDescription) }
     on = true
     send(["on": true])
     task = rec.recognitionTask(with: req) { [weak self] r, err in
@@ -1243,5 +1332,98 @@ final class Dictation {
     request = nil
     task = nil
     send(["on": false])
+  }
+}
+
+/// 上方選單列：Dart 送來已經翻譯好的整份選單，這裡照著建。
+/// 系統本來就有的動作（拷貝、貼上、最小化…）用 role 交給系統；其他的點了送回 Dart（id）。
+final class AppMenu: NSObject, NSMenuItemValidation {
+  static let shared = AppMenu()
+  var send: ((String) -> Void)?
+  private var lastSpec = ""
+  private var disabled = Set<String>()
+
+  private static let roles: [String: Selector] = [
+    "about": #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+    "hide": #selector(NSApplication.hide(_:)),
+    "hideOthers": #selector(NSApplication.hideOtherApplications(_:)),
+    "showAll": #selector(NSApplication.unhideAllApplications(_:)),
+    "terminate": #selector(NSApplication.terminate(_:)),
+    "undo": Selector(("undo:")),
+    "redo": Selector(("redo:")),
+    "cut": #selector(NSText.cut(_:)),
+    "copy": #selector(NSText.copy(_:)),
+    "paste": #selector(NSText.paste(_:)),
+    "selectAll": #selector(NSText.selectAll(_:)),
+    "minimize": #selector(NSWindow.performMiniaturize(_:)),
+    "zoom": #selector(NSWindow.performZoom(_:)),
+    "close": #selector(NSWindow.performClose(_:)),
+    "front": #selector(NSApplication.arrangeInFront(_:)),
+    "fullscreen": #selector(NSWindow.toggleFullScreen(_:)),
+    "sidebar": #selector(NSSplitViewController.toggleSidebar(_:)),
+  ]
+
+  func build(_ spec: [[String: Any]]) {
+    let key = "\(spec)"
+    if key == lastSpec { return }
+    lastSpec = key
+    disabled = []
+    let bar = NSMenu()
+    var windowsMenu: NSMenu?
+    var helpMenu: NSMenu?
+    for m in spec {
+      let title = m["title"] as? String ?? ""
+      let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+      let menu = NSMenu(title: title)
+      for it in m["items"] as? [[String: Any]] ?? [] {
+        if it["sep"] as? Bool == true {
+          menu.addItem(.separator())
+          continue
+        }
+        let id = it["id"] as? String ?? ""
+        let k = it["key"] as? String ?? ""
+        let item = NSMenuItem(title: it["title"] as? String ?? "", action: nil, keyEquivalent: k)
+        var mods: NSEvent.ModifierFlags = []
+        for x in it["mods"] as? [String] ?? ["cmd"] {
+          switch x {
+          case "cmd": mods.insert(.command)
+          case "shift": mods.insert(.shift)
+          case "opt": mods.insert(.option)
+          case "ctrl": mods.insert(.control)
+          default: break
+          }
+        }
+        item.keyEquivalentModifierMask = k.isEmpty ? [] : mods
+        if let r = it["role"] as? String, let sel = Self.roles[r] {
+          item.action = sel // 交給目前的視窗或輸入框
+        } else {
+          item.action = #selector(picked(_:))
+          item.target = self
+          item.representedObject = id
+          if it["enabled"] as? Bool == false { disabled.insert(id) }
+        }
+        if it["on"] as? Bool == true { item.state = .on }
+        menu.addItem(item)
+      }
+      top.submenu = menu
+      bar.addItem(top)
+      switch m["role"] as? String {
+      case "window": windowsMenu = menu
+      case "help": helpMenu = menu
+      default: break
+      }
+    }
+    NSApp.mainMenu = bar
+    if let w = windowsMenu { NSApp.windowsMenu = w }
+    if let h = helpMenu { NSApp.helpMenu = h }
+  }
+
+  @objc private func picked(_ it: NSMenuItem) {
+    if let id = it.representedObject as? String { send?(id) }
+  }
+
+  func validateMenuItem(_ it: NSMenuItem) -> Bool {
+    guard it.action == #selector(picked(_:)), let id = it.representedObject as? String else { return true }
+    return !disabled.contains(id)
   }
 }

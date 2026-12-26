@@ -4,6 +4,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +14,9 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'bridge.dart';
 import 'glass.dart';
+import 'i18n.dart' show tr;
+import 'i18n.dart' as i18n;
+import 'menu.dart';
 import 'ui.dart';
 
 const _native = MethodChannel('goku/chat');
@@ -49,7 +54,7 @@ Future<dynamic> _call(String m, [dynamic a]) async {
       return null;
     case 'pickFiles':
       final fs = await openFiles(
-          acceptedTypeGroups: a == 'images' ? [const XTypeGroup(label: '圖片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic'])] : const []);
+          acceptedTypeGroups: a == 'images' ? [XTypeGroup(label: tr('圖片'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic'])] : const []);
       return fs.isEmpty ? null : fs.map((f) => f.path).toList();
     case 'focus':
       return const MethodChannel('goku/win').invokeMethod('focus');
@@ -75,7 +80,7 @@ Future<dynamic> _call(String m, [dynamic a]) async {
       });
       return null;
     case 'dictate':
-      chat.toast.value = '按 Win + H 開始語音輸入';
+      chat.toast.value = tr('按 Win + H 開始語音輸入');
       return null;
     case 'compact':
       return const MethodChannel('goku/win').invokeMethod('fit', {'w': 460.0, 'h': 620.0, 'minW': 400.0, 'minH': 420.0, 'zoom': 1.0});
@@ -99,7 +104,7 @@ Future<int> _flutterMenu(List<String> items, Offset at, int checked) async {
             height: 32,
             child: Row(children: [
               SizedBox(width: 18, child: i == checked ? const Icon(Icons.check, size: 14) : null),
-              Text(items[i], style: const TextStyle(fontSize: 13)),
+              Text(tr(items[i]), style: const TextStyle(fontSize: 13)),
             ]),
           ),
     ],
@@ -114,11 +119,11 @@ Future<String?> _promptDialog(String title, String value, {String ok = '好'}) a
   final r = await showDialog<String>(
     context: ctx,
     builder: (ctx) => AlertDialog(
-      title: Text(title, style: const TextStyle(fontSize: 15)),
+      title: Text(tr(title), style: const TextStyle(fontSize: 15)),
       content: TextField(controller: c, autofocus: true, onSubmitted: (v) => Navigator.pop(ctx, v)),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-        TextButton(onPressed: () => Navigator.pop(ctx, c.text), child: Text(ok)),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('取消'))),
+        TextButton(onPressed: () => Navigator.pop(ctx, c.text), child: Text(tr(ok))),
       ],
     ),
   );
@@ -132,11 +137,11 @@ Future<bool> _confirm(String title, String info, String ok) async {
   final r = await showDialog<bool>(
     context: ctx,
     builder: (ctx) => AlertDialog(
-      title: Text(title, style: const TextStyle(fontSize: 15)),
-      content: Text(info, style: const TextStyle(fontSize: 13)),
+      title: Text(tr(title), style: const TextStyle(fontSize: 15)),
+      content: Text(tr(info), style: const TextStyle(fontSize: 13)),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ok, style: const TextStyle(color: Color(0xffff3b30)))),
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('取消'))),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr(ok), style: const TextStyle(color: Color(0xffff3b30)))),
       ],
     ),
   );
@@ -151,23 +156,23 @@ Future<List<String>?> _form(String title, String info, List<(String, String, boo
   final r = await showDialog<bool>(
     context: ctx,
     builder: (ctx) => AlertDialog(
-      title: Text(title, style: const TextStyle(fontSize: 15)),
+      title: Text(tr(title), style: const TextStyle(fontSize: 15)),
       content: SizedBox(
         width: 360,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(info, style: const TextStyle(fontSize: 12.5)),
+          Text(tr(info), style: const TextStyle(fontSize: 12.5)),
           const SizedBox(height: 10),
           for (var i = 0; i < fields.length; i++)
             TextField(
               controller: cs[i],
               obscureText: fields[i].$3,
-              decoration: InputDecoration(labelText: fields[i].$1, hintText: fields[i].$2, isDense: true),
+              decoration: InputDecoration(labelText: tr(fields[i].$1), hintText: tr(fields[i].$2), isDense: true),
             ),
         ]),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('新增')),
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('取消'))),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('新增'))),
       ],
     ),
   );
@@ -270,7 +275,10 @@ class ChatModel extends ChangeNotifier {
   final draft = ValueNotifier<String?>(null);
   final toast = ValueNotifier<String?>(null);
 
-  void notify() => notifyListeners();
+  void notify() {
+    notifyListeners();
+    chatMenu();
+  }
 }
 
 final chat = ChatModel();
@@ -285,9 +293,124 @@ String _when(int ms) {
   final now = DateTime.now();
   final days = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
   if (days <= 0) return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-  if (days == 1) return '昨天';
-  if (days < 7) return '星期${'一二三四五六日'[d.weekday - 1]}';
-  return '${d.month}月${d.day}日';
+  if (days == 1) return tr('昨天');
+  if (days < 7) return tr('星期${'一二三四五六日'[d.weekday - 1]}');
+  return i18n.lang == 'en' ? '${d.month}/${d.day}' : '${d.month}月${d.day}日';
+}
+
+// ───────────────────────── 上方選單列（macOS） ─────────────────────────
+
+bool get _curPinned => chat.sources.any((src) => (src['sessions'] as List).any((s) => s['id'] == chat.id && s['pinned'] == true));
+
+/// 依目前的狀態組選單（有變才會真的重建）
+String _menuKey = '';
+void chatMenu() {
+  if (!nativeUi) return;
+  final has = chat.id != null;
+  final msgs = chat.msgs.isNotEmpty;
+  final key = '${i18n.lang}|$has|$msgs|${chat.opened || chat.picking}|${chat.font}|${chat.gitOpen}|${chat.cwd.isEmpty}|$_curPinned|${chat.busy}';
+  if (key == _menuKey) return;
+  _menuKey = key;
+  _call('menu', [
+    appMenu(quitTitle: '關閉聊天視窗'),
+    {
+      'title': tr('檔案'),
+      'items': [
+        mi('new', '新對話', key: 'n'),
+        mi('newWindow', '在新視窗中打開', key: 'n', mods: ['cmd', 'shift'], enabled: has),
+        sepItem,
+        mi('attach', '加入檔案…', key: 'o', enabled: chat.opened || chat.picking),
+        mi('exportMd', '把對話存成 Markdown…', key: 's', mods: ['cmd', 'shift'], enabled: msgs),
+        sepItem,
+        mi('addSSH', '新增 SSH 來源…'),
+        mi('addAPI', '新增 AI 網址…'),
+        mi('addACP', '新增 ACP 指令…'),
+        sepItem,
+        role('close', '關閉視窗', key: 'w'),
+      ],
+    },
+    editMenu([
+      mi('find', '在這段對話中搜尋', key: 'f'),
+      mi('search', '搜尋所有對話', key: 'f', mods: ['cmd', 'opt']),
+    ]),
+    {
+      'title': tr('顯示'),
+      'items': [
+        role('sidebar', '顯示／隱藏側欄', key: 's', mods: ['cmd', 'ctrl']),
+        sepItem,
+        mi('fontUp', '放大文字', key: '+', enabled: chat.font < 20),
+        mi('fontDown', '縮小文字', key: '-', enabled: chat.font > 12),
+        mi('fontReset', '實際大小', key: '0', enabled: chat.font != 14),
+        sepItem,
+        mi('git', 'Git 面板', key: 'g', mods: ['cmd', 'opt'], enabled: has, on: chat.gitOpen),
+        mi('reveal', '在 Finder 中顯示專案位置', enabled: chat.cwd.isNotEmpty),
+        sepItem,
+        role('fullscreen', '進入全螢幕', key: 'f', mods: ['cmd', 'ctrl']),
+      ],
+    },
+    {
+      'title': tr('對話'),
+      'items': [
+        mi('renameTitle', '重新命名…', enabled: has),
+        mi('pin', _curPinned ? '取消釘選' : '釘選', enabled: has),
+        mi('copyAll', '拷貝整段對話', key: 'c', mods: ['cmd', 'shift'], enabled: msgs),
+        sepItem,
+        mi('regen', '重新產生回答', key: 'r', enabled: msgs && !chat.busy),
+        mi('stop', '停止回答', key: '.', enabled: chat.busy),
+        sepItem,
+        mi('askDelete', '刪除這段對話…', key: '\u{8}', enabled: has),
+      ],
+    },
+    windowMenu(),
+    helpMenu(),
+  ]);
+}
+
+Future<void> _menuAction(String id) async {
+  final url = helpUrl(id);
+  if (url != null) {
+    _call('open', url);
+    return;
+  }
+  switch (id) {
+    case 'settings':
+      Bridge.send({'cmd': 'settings'});
+    case 'quitAll':
+      Bridge.send({'cmd': 'quitAll'});
+    case 'newWindow':
+      if (chat.id != null) Bridge.send({'cmd': 'window', 'id': chat.id});
+    case 'attach':
+      final r = await _call('pickFiles', 'files');
+      if (r is List) {
+        chat.files.addAll(r.cast<String>().where((f) => !chat.files.contains(f)));
+        chat.notify();
+      }
+    case 'exportMd':
+      final f = await getSaveLocation(
+          suggestedName: '${(chat.title.isEmpty ? 'chat' : chat.title).replaceAll(RegExp(r'[/\\:*?"<>|]'), '_')}.md',
+          acceptedTypeGroups: const [XTypeGroup(label: 'Markdown', extensions: ['md'])]);
+      if (f != null) {
+        File(f.path).writeAsStringSync(_markdown(chat.msgs));
+        chat.toast.value = tr('已存檔');
+      }
+    case 'fontUp' || 'fontDown' || 'fontReset':
+      final n = id == 'fontReset' ? 14 : (chat.font + (id == 'fontUp' ? 1 : -1)).clamp(12, 20).round();
+      Bridge.send({'cmd': 'font', 'size': n});
+    case 'git':
+      chat.gitOpen = !chat.gitOpen;
+      if (chat.gitOpen) gitDo('status');
+      chat.notify();
+    case 'reveal':
+      if (chat.cwd.isNotEmpty) _call('open', Uri.file(chat.cwd).toString());
+    case 'pin':
+      if (chat.id != null) Bridge.send({'cmd': 'pin', 'id': chat.id, 'on': !_curPinned});
+    case 'copyAll':
+      if (chat.msgs.isNotEmpty) _copy(_markdown(chat.msgs), chat.start > 0 ? '已複製目前載入的對話' : '已複製整段對話');
+    case 'regen':
+      regenerate();
+    case 'stop':
+      Bridge.send({'cmd': 'stop'});
+  }
 }
 
 /// 側欄：每個來源（本機 Claude Code、VPS…）一段，段裡先放釘選的，再依資料夾分小標題
@@ -301,13 +424,13 @@ void _pushSidebar() {
     final rows = <Map<String, String>>[];
     if (src['error'] != null) rows.add({'group': '${src['error']}'});
     // 釘選的放最上面，依專案位置分組：「已釘選 · A」「已釘選 · B」，照名稱排
-    String folder(String cwd) => cwd == chat.home ? '家目錄' : _base(cwd);
+    String folder(String cwd) => cwd == chat.home ? tr('家目錄') : _base(cwd);
     final pinGroups = <String, List<Map>>{};
     for (final s in all.where((s) => s['pinned'] == true)) {
       pinGroups.putIfAbsent(folder('${s['cwd']}'), () => []).add(s);
     }
     for (final k in pinGroups.keys.toList()..sort()) {
-      rows.add({'group': '已釘選 · $k'});
+      rows.add({'group': tr('已釘選 · $k')});
       rows.addAll(pinGroups[k]!.map(row));
     }
     final groups = <String, List<Map>>{};
@@ -320,7 +443,7 @@ void _pushSidebar() {
     }
     out.add({
       'id': src['id'],
-      'name': src['name'],
+      'name': tr('${src['name']}'),
       'symbol': src['symbol'],
       'image': src['image'],
       'collapsed': src['collapsed'] == true,
@@ -332,7 +455,7 @@ void _pushSidebar() {
   _call('sessions', {'sources': out, 'sel': chat.id});
 }
 
-void _pushTitle() => _call('title', {'text': chat.opened ? (chat.title.isEmpty ? '新對話' : chat.title) : '', 'editable': chat.id != null});
+void _pushTitle() => _call('title', {'text': chat.opened ? (chat.title.isEmpty ? tr('新對話') : chat.title) : '', 'editable': chat.id != null});
 
 Msg _msg(Map m) => Msg('${m['role']}', [for (final x in m['parts'] as List) Part.from(x as Map)]);
 
@@ -420,6 +543,8 @@ void startChat() {
         chat.notify();
       case 'copyAll':
         if (chat.msgs.isNotEmpty) _copy(_markdown(chat.msgs), chat.start > 0 ? '已複製目前載入的對話' : '已複製整段對話');
+      case 'menu':
+        _menuAction('$a');
     }
   });
   Bridge.on('init', (a) {
@@ -430,7 +555,7 @@ void startChat() {
   Bridge.on('sessions', (a) {
     chat.sources = List<Map>.from(a['sources'] as List);
     for (final src in chat.sources) {
-      if (src['id'] == chat.source) chat.sourceName = '${src['name']}';
+      if (src['id'] == chat.source) chat.sourceName = tr('${src['name']}');
     }
     _pushSidebar();
   });
@@ -447,7 +572,7 @@ void startChat() {
     chat.cwd = '${it?['cwd'] ?? a['cwd'] ?? ''}';
     if (a['source'] != null) chat.source = '${a['source']}';
     for (final src in chat.sources) {
-      if (src['id'] == chat.source) chat.sourceName = '${src['name']}';
+      if (src['id'] == chat.source) chat.sourceName = tr('${src['name']}');
     }
     chat.msgs
       ..clear()
@@ -511,9 +636,9 @@ void startChat() {
       _pickBranch((m['branches'] as List).cast<String>());
     } else {
       chat.git = m;
-      if (m['action'] == 'commit') chat.toast.value = '已提交';
-      if (m['action'] == 'push') chat.toast.value = '已推送';
-      if (m['action'] == 'pull') chat.toast.value = '已拉取';
+      if (m['action'] == 'commit') chat.toast.value = tr('已提交');
+      if (m['action'] == 'push') chat.toast.value = tr('已推送');
+      if (m['action'] == 'pull') chat.toast.value = tr('已拉取');
     }
     chat.notify();
   });
@@ -524,7 +649,14 @@ void startChat() {
     chat.sendKey = '${a['sendKey'] ?? 'enter'}';
     chat.speechLang = '${a['speechLang'] ?? ''}';
     chat.hotkey = '${a['hotkey'] ?? ''}';
+    final l = '${a['lang'] ?? 'zh'}';
+    if (l != i18n.lang) {
+      i18n.lang = l;
+      if (nativeUi) _call('lang', l); // 系統畫的側欄、工具列、選單也跟著換
+    }
+    if (nativeUi) chatMenu();
     if (nativeUi) _call('appearance', chat.theme); // 系統的側欄和工具列也跟著換深淺
+    if (nativeUi) _call('font', chat.font); // 系統的側欄和標題也跟著放大縮小
     chat.notify();
   });
   Bridge.on('opts', (a) {
@@ -556,7 +688,7 @@ Future<void> _pickBranch(List<String> list) async {
   final i = await popMenu(items, _branchAt, checked: cur);
   if (i < 0) return;
   if (i == list.length) {
-    final name = await _call('prompt', {'title': '新分支名稱', 'value': ''});
+    final name = await _call('prompt', {'title': tr('新分支名稱'), 'value': ''});
     if (name is String && name.isNotEmpty) gitDo('newBranch', arg: name);
   } else if (i != cur) {
     gitDo('checkout', arg: list[i]);
@@ -658,7 +790,7 @@ void setOpts({String? model, String? effort, String? mode, bool clearModel = fal
 
 /// 系統原生的彈出選單；回傳選到第幾個（沒選 = -1）
 Future<int> popMenu(List<String> items, Offset at, {int checked = -1}) async {
-  final r = await _call('menu', {'items': items, 'x': at.dx, 'y': at.dy, 'checked': checked});
+  final r = await _call('menu', {'items': items.map(tr).toList(), 'x': at.dx, 'y': at.dy, 'checked': checked});
   return r as int? ?? -1;
 }
 
@@ -737,12 +869,13 @@ List<String> _statusSegs() {
   final segs = <String>[];
   if (_claudeSrc) {
     final limit = model.toLowerCase().contains('1m') ? 1000000 : 200000;
-    if (chat.used != null) segs.add('對話記憶已用 ${(chat.used! * 100 / limit).round().clamp(0, 100)}%');
+    if (chat.used != null) segs.add('${tr('對話記憶已用')} ${(chat.used! * 100 / limit).round().clamp(0, 100)}%');
   }
-  if (chat.cwd.isNotEmpty) segs.add('專案位置：${_base(chat.cwd)}');
-  if (chat.branch.isNotEmpty) segs.add('Git 分支：${chat.branch}');
-  if (chat.turnMs != null) segs.add('本輪花費時間：${_dur(chat.turnMs)}');
-  if (model.isNotEmpty) segs.add('使用模型：${_pretty(model)}');
+  final c = i18n.colon;
+  if (chat.cwd.isNotEmpty) segs.add('${tr('專案位置')}$c${_base(chat.cwd)}');
+  if (chat.branch.isNotEmpty) segs.add('${tr('Git 分支')}$c${chat.branch}');
+  if (chat.turnMs != null) segs.add('${tr('本輪花費時間')}$c${_dur(chat.turnMs)}');
+  if (model.isNotEmpty) segs.add('${tr('使用模型')}$c${_pretty(model)}');
   return segs;
 }
 
@@ -754,6 +887,25 @@ void regenerate() {
 }
 
 // ── 畫面 ──
+
+// 開發用：KINTOUN_CHAT_SHOT=資料夾 時每 3 秒把聊天畫面（Flutter 畫的部分）存成 c00.png、c01.png…
+final chatShotKey = GlobalKey();
+Future<void> chatShots() async {
+  final dir = Platform.environment['KINTOUN_CHAT_SHOT'];
+  if (dir == null) return;
+  for (var i = 0; i < 40; i++) {
+    await Future.delayed(const Duration(seconds: 3));
+    for (var k = 0; k < 10; k++) {
+      SchedulerBinding.instance.scheduleForcedFrame();
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+    final b = chatShotKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (b == null) continue;
+    final img = await b.toImage(pixelRatio: 1);
+    final d = await img.toByteData(format: ui.ImageByteFormat.png);
+    File('$dir/c${i.toString().padLeft(2, '0')}.png').writeAsBytesSync(d!.buffer.asUint8List());
+  }
+}
 
 class ChatApp extends StatelessWidget {
   const ChatApp({super.key});
@@ -771,9 +923,12 @@ class ChatApp extends StatelessWidget {
     p = Pal(dark);
     return MaterialApp(
       // 設定裡的文字大小：14 是原本的大小
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(chat.font / 14)),
-        child: child!,
+      builder: (context, child) => RepaintBoundary(
+        key: chatShotKey,
+        child: MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(chat.font / 14)),
+          child: child!,
+        ),
       ),
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
@@ -928,7 +1083,7 @@ class _PaneState extends State<_Pane> {
                   bottom: 10,
                   left: 0,
                   right: 0,
-                  child: Center(child: _roundBtn(Icons.arrow_downward, '到最下面', _bottom)),
+                  child: Center(child: _roundBtn(Icons.arrow_downward, tr('到最下面'), _bottom)),
                 ),
               if (chat.toast.value != null)
                 Positioned(
@@ -939,7 +1094,7 @@ class _PaneState extends State<_Pane> {
                     child: Glass(
                       dark: _C.d,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-                      child: Text(chat.toast.value!, style: _s(12.5, h: 1.3, w: FontWeight.w500)),
+                      child: Text(tr(chat.toast.value!), style: _s(12.5, h: 1.3, w: FontWeight.w500)),
                     ),
                   ),
                 ),
@@ -954,7 +1109,7 @@ class _PaneState extends State<_Pane> {
       GlassIcon(dark: _C.d, icon: ic, tip: tip, size: 34, onTap: (_) => onTap());
 
   Widget _empty() => Center(
-        child: Text(chat.claude ? '選左邊的對話接著聊，或直接打字開始新的對話' : '找不到 Claude Code，請先安裝並登入', style: _s(14, c: _C.dim)),
+        child: Text(tr(chat.claude ? '選左邊的對話接著聊，或直接打字開始新的對話' : '找不到 Claude Code，請先安裝並登入'), style: _s(14, c: _C.dim)),
       );
 
   /// 開新對話：先選 AI（大圖卡片），再選專案位置，下面直接打字送出
@@ -974,9 +1129,9 @@ class _PaneState extends State<_Pane> {
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(32, 40 + topPad, 32, 24),
       child: _w(Column(children: [
-        Text('要跟哪個 AI 聊？', style: _s(22, w: FontWeight.w700)),
+        Text(tr('要跟哪個 AI 聊？'), style: _s(22, w: FontWeight.w700)),
         const SizedBox(height: 6),
-        Text('選好之後，在下面打字送出就會交給它處理', style: _s(13, c: _C.dim)),
+        Text(tr('選好之後，在下面打字送出就會交給它處理'), style: _s(13, c: _C.dim)),
         const SizedBox(height: 28),
         Wrap(spacing: 14, runSpacing: 14, alignment: WrapAlignment.center, children: [
           for (final x in chat.sources)
@@ -1005,14 +1160,14 @@ class _PaneState extends State<_Pane> {
         ]),
         if (!isApi) ...[
           const SizedBox(height: 30),
-          Text('專案位置', style: _s(13, c: _C.dim, w: FontWeight.w600)),
+          Text(tr('專案位置'), style: _s(13, c: _C.dim, w: FontWeight.w600)),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
             for (final d in dirs)
               _chipBtn(_base(d), d == chat.cwd, () => pick(chat.source, d), tip: d),
             _chipBtn(remote ? '輸入路徑…' : '選擇其他資料夾…', false, () async {
               final r = remote
-                  ? await _call('prompt', {'title': '遠端的專案路徑', 'value': chat.cwd})
+                  ? await _call('prompt', {'title': tr('遠端的專案路徑'), 'value': chat.cwd})
                   : await _call('pickFolder');
               if (r is String && r.isNotEmpty) pick(chat.source, r);
             }),
@@ -1045,7 +1200,7 @@ class _PaneState extends State<_Pane> {
         tint: on ? _C.blue.withValues(alpha: .92) : null,
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
         onTap: (_) => onTap(),
-        child: Text(text, style: _s(13, c: on ? Colors.white : _C.ink)),
+        child: Text(tr(text), style: _s(13, c: on ? Colors.white : _C.ink)),
       );
 
   /// 對話中搜尋的結果：每則顯示關鍵字前後一段，關鍵字標黃
@@ -1054,7 +1209,7 @@ class _PaneState extends State<_Pane> {
         children: [
           _w(Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: Text(chat.found.isEmpty ? '找不到「${chat.find}」' : '找到 ${chat.found.length} 則包含「${chat.find}」的訊息',
+            child: Text(tr(chat.found.isEmpty ? '找不到「${chat.find}」' : '找到 ${chat.found.length} 則包含「${chat.find}」的訊息'),
                 style: _s(12, c: _C.dim)),
           )),
           for (final m in chat.found)
@@ -1063,7 +1218,7 @@ class _PaneState extends State<_Pane> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(color: _C.bubble, borderRadius: BorderRadius.circular(12)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(m.role == 'user' ? '你' : 'AI', style: _s(11, c: _C.dim, w: FontWeight.w600)),
+                Text(m.role == 'user' ? tr('你') : 'AI', style: _s(11, c: _C.dim, w: FontWeight.w600)),
                 const SizedBox(height: 4),
                 SelectableText.rich(_hit(_text(m), chat.find), style: _s(13, h: 1.5)),
               ]),
@@ -1131,7 +1286,7 @@ class _PaneState extends State<_Pane> {
   }
 
   Widget _act(IconData ic, String tip, VoidCallback onTap) => Tooltip(
-        message: tip,
+        message: tr(tip),
         child: GestureDetector(
           onTap: onTap,
           child: MouseRegion(
@@ -1142,7 +1297,7 @@ class _PaneState extends State<_Pane> {
       );
 
   Widget _pillBtn(IconData ic, String tip, VoidCallback onTap) => Tooltip(
-        message: tip,
+        message: tr(tip),
         child: GestureDetector(
           onTap: onTap,
           child: MouseRegion(
@@ -1260,7 +1415,7 @@ class _PaneState extends State<_Pane> {
           child: Row(children: [
             Icon(v?.$2 ?? Icons.extension_outlined, size: 15, color: _C.dim),
             const SizedBox(width: 8),
-            Text(v?.$1 ?? x.name, style: _s(13, c: _C.dim)),
+            Text(tr(v?.$1 ?? x.name), style: _s(13, c: _C.dim)),
             const SizedBox(width: 6),
             Flexible(child: Text(target, style: _m(12.5, _C.ink), maxLines: 1, overflow: TextOverflow.ellipsis)),
             const SizedBox(width: 6),
@@ -1284,7 +1439,7 @@ class _PaneState extends State<_Pane> {
     ]);
   }
 
-  String _clip(String s) => s.length > 6000 ? '${s.substring(0, 6000)}\n…（後面還有 ${s.length - 6000} 字）' : s;
+  String _clip(String s) => s.length > 6000 ? '${s.substring(0, 6000)}\n…（${tr('後面還有')} ${s.length - 6000}）' : s;
 
   Widget _box(String s, {String? lang, bool copy = false}) => Container(
         width: double.infinity,
@@ -1504,7 +1659,7 @@ class _PaneState extends State<_Pane> {
       'WebFetch' => '${inp['url'] ?? ''}',
       _ => inp.entries.map((e) => '${e.key}: ${e.value}').join('\n'),
     };
-    final verb = v?.$1 ?? x.name;
+    final verb = v?.$1 ?? x.name; // 翻譯時連動作一起換（AI 想要執行 → AI wants to run）
     final done = x.answer != null;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -1517,9 +1672,9 @@ class _PaneState extends State<_Pane> {
         Row(children: [
           Icon(v?.$2 ?? Icons.shield_outlined, size: 16, color: done ? _C.dim : _C.blue),
           const SizedBox(width: 8),
-          Expanded(child: Text('AI 想要$verb', style: _s(13, w: FontWeight.w600))),
+          Expanded(child: Text(tr('AI 想要$verb'), style: _s(13, w: FontWeight.w600))),
           if (done)
-            Text(switch (x.answer) { 'deny' => '已拒絕', 'expired' => '已取消', 'always' => '這次對話都允許', _ => '已允許' },
+            Text(tr(switch (x.answer) { 'deny' => '已拒絕', 'expired' => '已取消', 'always' => '這次對話都允許', _ => '已允許' }),
                 style: _s(12, c: _C.dim)),
         ]),
         if (detail.isNotEmpty) ...[
@@ -1550,7 +1705,7 @@ class _PaneState extends State<_Pane> {
         tint: primary ? _C.blue.withValues(alpha: .92) : null,
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 6),
         onTap: (_) => onTap(),
-        child: Text(s, style: _s(13, c: primary ? Colors.white : _C.ink, w: FontWeight.w500, h: 1.3)),
+        child: Text(tr(s), style: _s(13, c: primary ? Colors.white : _C.ink, w: FontWeight.w500, h: 1.3)),
       );
 
   // ── 輸入區：＋附件、文字、麥克風、送出；下面一排模型／思考強度／權限模式 ──
@@ -1684,7 +1839,7 @@ class _PaneState extends State<_Pane> {
             ),
           // 跟 Siri 一樣：＋在框外左邊，麥克風／送出在框外右邊
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            GlassBtn(symbol: 'plus', icon: Icons.add, tip: '加入圖片或檔案', onTap: _pick),
+            GlassBtn(symbol: 'plus', icon: Icons.add, tip: tr('加入圖片或檔案'), onTap: _pick),
             const SizedBox(width: 8),
             Expanded(
               child: Glass(
@@ -1749,7 +1904,7 @@ class _PaneState extends State<_Pane> {
                         isCollapsed: true,
                         contentPadding: const EdgeInsets.symmetric(vertical: 7),
                         border: InputBorder.none,
-                        hintText: '傳訊息給 ${chat.sourceName.split(' · ').last}…',
+                        hintText: tr('傳訊息給 ${chat.sourceName.split(' · ').last}…'),
                         hintStyle: _s(14, c: _C.faint, h: 1.4).copyWith(leadingDistribution: TextLeadingDistribution.even),
                       ),
                     )),
@@ -1797,12 +1952,12 @@ class _PaneState extends State<_Pane> {
           const SizedBox(height: 6),
           Row(children: [
             const SizedBox(width: 48),
-            Expanded(child: Text('AI 可能會出錯，重要的內容請自己再確認。', style: _s(11, c: _C.faint), overflow: TextOverflow.ellipsis)),
+            Expanded(child: Text(tr('AI 可能會出錯，重要的內容請自己再確認。'), style: _s(11, c: _C.faint), overflow: TextOverflow.ellipsis)),
             if (_isClaude) ...[
-            _opt(chat.model == null && chat.realModel.isNotEmpty ? _pretty(chat.realModel) : _label(_models, chat.model, '預設模型'), _models,
+            _opt(chat.model == null && chat.realModel.isNotEmpty ? _pretty(chat.realModel) : tr(_label(_models, chat.model, '預設模型')), _models,
                 chat.model, (v) => setOpts(model: v, clearModel: v == null)),
-            _opt('思考：${_label(_efforts, chat.effort, '預設')}', _efforts, chat.effort, (v) => setOpts(effort: v ?? '')),
-            _opt(_label(_modes, chat.mode, '照 Claude Code 設定'), _modes, chat.mode, (v) => setOpts(mode: v ?? '')),
+            _opt('${tr('思考')}${i18n.colon}${tr(_label(_efforts, chat.effort, '預設'))}', _efforts, chat.effort, (v) => setOpts(effort: v ?? '')),
+            _opt(tr(_label(_modes, chat.mode, '照 Claude Code 設定')), _modes, chat.mode, (v) => setOpts(mode: v ?? '')),
             ],
             const SizedBox(width: 48),
           ]),
@@ -2015,9 +2170,9 @@ class _GitPanelState extends State<_GitPanel> {
         if (g['error'] != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text('${g['error']}', style: _s(12.5, c: _C.dim))),
         const SizedBox(height: 10),
         Row(children: [
-          Text(files.isEmpty ? '沒有變更' : '變更 ${files.length} 個檔案', style: _s(12, c: _C.dim)),
+          Text(tr(files.isEmpty ? '沒有變更' : '變更 ${files.length} 個檔案'), style: _s(12, c: _C.dim)),
           const Spacer(),
-          if (files.isNotEmpty) GestureDetector(onTap: () => gitDo('stageAll'), child: Text('全部勾選', style: _s(12, c: _C.blue))),
+          if (files.isNotEmpty) GestureDetector(onTap: () => gitDo('stageAll'), child: Text(tr('全部勾選'), style: _s(12, c: _C.blue))),
         ]),
         const SizedBox(height: 4),
         Expanded(
@@ -2064,18 +2219,18 @@ class _GitPanelState extends State<_GitPanel> {
             minLines: 2,
             maxLines: 5,
             style: _s(13, h: 1.4),
-            decoration: InputDecoration(isCollapsed: true, border: InputBorder.none, hintText: '提交說明', hintStyle: _s(13, c: _C.faint, h: 1.4)),
+            decoration: InputDecoration(isCollapsed: true, border: InputBorder.none, hintText: tr('提交說明'), hintStyle: _s(13, c: _C.faint, h: 1.4)),
           ),
         ),
         const SizedBox(height: 8),
         GestureDetector(
           onTap: () {
             if (staged == 0) {
-              chat.toast.value = '先勾選要提交的檔案';
+              chat.toast.value = tr('先勾選要提交的檔案');
               return;
             }
             if (msg.text.trim().isEmpty) {
-              chat.toast.value = '請寫提交說明';
+              chat.toast.value = tr('請寫提交說明');
               return;
             }
             gitDo('commit', arg: msg.text.trim());
@@ -2084,12 +2239,12 @@ class _GitPanelState extends State<_GitPanel> {
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 7),
             decoration: BoxDecoration(color: staged > 0 ? _C.blue : _C.bubble, borderRadius: BorderRadius.circular(8)),
-            child: Text(staged > 0 ? '提交 $staged 個檔案' : '提交', textAlign: TextAlign.center, style: _s(13, c: staged > 0 ? Colors.white : _C.dim, w: FontWeight.w500, h: 1.3)),
+            child: Text(tr(staged > 0 ? '提交 $staged 個檔案' : '提交'), textAlign: TextAlign.center, style: _s(13, c: staged > 0 ? Colors.white : _C.dim, w: FontWeight.w500, h: 1.3)),
           ),
         ),
         if ((g['log'] as List? ?? []).isNotEmpty) ...[
           const SizedBox(height: 10),
-          Text('最近的提交', style: _s(11.5, c: _C.dim)),
+          Text(tr('最近的提交'), style: _s(11.5, c: _C.dim)),
           for (final l in (g['log'] as List).take(5)) Text('$l', style: _m(11, _C.dim), maxLines: 1, overflow: TextOverflow.ellipsis),
         ],
       ]),
@@ -2192,7 +2347,7 @@ class _SideState extends State<_Side> {
       case '重新整理':
         Bridge.send({'cmd': 'refresh'});
       case '更換圖示…':
-        final f = await openFile(acceptedTypeGroups: [const XTypeGroup(label: '圖片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'])]);
+        final f = await openFile(acceptedTypeGroups: [XTypeGroup(label: tr('圖片'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'])]);
         if (f != null) Bridge.send({'cmd': 'icon', 'source': id, 'path': f.path});
       case '使用預設圖示':
         Bridge.send({'cmd': 'icon', 'source': id, 'path': null});
@@ -2326,7 +2481,7 @@ class _SideState extends State<_Side> {
                   controller: search,
                   onChanged: (_) => setState(() {}),
                   style: _s(13, h: 1.2),
-                  decoration: InputDecoration(isCollapsed: true, border: InputBorder.none, hintText: '搜尋對話', hintStyle: _s(13, c: _C.faint, h: 1.2)),
+                  decoration: InputDecoration(isCollapsed: true, border: InputBorder.none, hintText: tr('搜尋對話'), hintStyle: _s(13, c: _C.faint, h: 1.2)),
                 ),
               ),
             ]),
@@ -2342,14 +2497,14 @@ Widget _barBtn(IconData ic, String tip, VoidCallback onTap, {String? label}) => 
       padding: const EdgeInsets.symmetric(horizontal: 3),
       child: GlassTap(
         dark: _C.d,
-        tip: tip,
+        tip: tr(tip),
         height: 32,
         width: label == null ? 32 : null,
         padding: EdgeInsets.symmetric(horizontal: label == null ? 0 : 12),
         onTap: (_) => onTap(),
         child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
           Icon(ic, size: 17, color: _C.ink),
-          if (label != null) ...[const SizedBox(width: 5), Text(label, style: _s(12.5, h: 1.2))],
+          if (label != null) ...[const SizedBox(width: 5), Text(tr(label), style: _s(12.5, h: 1.2))],
         ]),
       ),
     );
@@ -2382,7 +2537,7 @@ class _BarState extends State<_Bar> {
 
   @override
   Widget build(BuildContext context) {
-    final title = chat.opened ? (chat.title.isEmpty ? '新對話' : chat.title) : '';
+    final title = chat.opened ? (chat.title.isEmpty ? tr('新對話') : chat.title) : '';
     return Container(
       height: 44,
       decoration: BoxDecoration(color: _C.bg, border: Border(bottom: BorderSide(color: _C.line))),
@@ -2419,7 +2574,7 @@ class _BarState extends State<_Bar> {
                   ),
           ),
         ),
-        _barBtn(Icons.refresh, '重新產生', regenerate, label: '重新產生'),
+        _barBtn(Icons.refresh, '重新產生', regenerate, label: tr('重新產生')),
         _barBtn(Icons.delete_outline, '刪除', () async {
           if (chat.id != null && await _confirm('刪除這段對話？', '對話紀錄會移到資源回收筒。', '刪除')) Bridge.send({'cmd': 'delete', 'id': chat.id});
         }),
@@ -2452,7 +2607,7 @@ bool _isImage(String f) => RegExp(r'\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$', cas
 /// 「PDF 文件 · 2.8 MB」
 String _fileInfo(String f) {
   final ext = f.contains('.') ? f.split('.').last.toUpperCase() : '';
-  final kind = switch (ext) {
+  final kind = tr(switch (ext) {
     'PDF' => 'PDF 文件',
     'TXT' || 'MD' => '文字檔',
     'ZIP' || 'RAR' || '7Z' => '壓縮檔',
@@ -2460,7 +2615,7 @@ String _fileInfo(String f) {
     'XLS' || 'XLSX' || 'CSV' => '試算表',
     '' => '檔案',
     _ => '$ext 檔案',
-  };
+  });
   try {
     final n = File(f).lengthSync();
     final size = n >= 1 << 20 ? '${(n / (1 << 20)).toStringAsFixed(1)} MB' : '${(n / 1024).ceil()} KB';
@@ -2528,7 +2683,7 @@ class GlassBtn extends StatelessWidget {
   Widget build(BuildContext context) => GlassIcon(
         dark: _C.d,
         icon: icon,
-        tip: tip,
+        tip: tr(tip),
         tint: blue ? _C.blue.withValues(alpha: .95) : null,
         color: blue ? Colors.white : null,
         onTap: onTap,

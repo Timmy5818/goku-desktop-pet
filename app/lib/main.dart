@@ -24,12 +24,13 @@ Future<void> main() async {
   // 顯示卡那邊的暫存也設上限（預設會留到幾百 MB）；設定畫面不需要那麼多
   SystemChannels.skia.invokeMethod('Skia.setResourceCacheMaxBytes', 16 << 20);
   // 聊天視窗（kintoun --chat 打開的）
+  await loadI18n();
   if (Platform.environment['KINTOUN_UI'] == 'chat') {
     model.init = {'mac': Platform.isMacOS};
     startChat();
+    chatShots();
     return runApp(const ChatApp());
   }
-  await loadI18n();
   Bridge.on('init', (a) {
     model.init = Map<String, dynamic>.from(a)..['mac'] = Platform.isMacOS;
     model.data(a, force: true);
@@ -38,6 +39,11 @@ Future<void> main() async {
     shell.begin(a['start'] ?? '');
     shell.goArea('${a['area'] ?? ''}');
     Win.setup();
+    if (Platform.isMacOS) {
+      Win.onMenu(settingsMenuAction);
+      model.addListener(settingsMenu);
+      settingsMenu();
+    }
     autoShots();
   });
   Bridge.on('onData', (d) {

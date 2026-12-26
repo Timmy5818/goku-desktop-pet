@@ -143,6 +143,17 @@ enum Cmd {
         effort: Option<String>,
         mode: Option<String>,
     },
+    /// 匯出聊天設定（keys = 連 API 金鑰一起）
+    ChatExport {
+        path: PathBuf,
+        #[serde(default)]
+        keys: bool,
+    },
+    ChatImport {
+        path: PathBuf,
+    },
+    /// 選單「結束筋斗雲（包含桌面寵物）」
+    QuitAll,
 }
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Debug)]
@@ -200,6 +211,7 @@ impl Ui {
         let exe = ui_exe().ok_or_else(|| std::io::Error::other("找不到設定畫面的程式"))?;
         let mut child = Command::new(exe)
             .envs(crate::config::Config::load().0.glass_env())
+            .args(crate::config::Config::load().0.ui_args())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(if cfg!(debug_assertions) {
@@ -372,6 +384,16 @@ impl Settings {
         self.call("chatPrefs", &v);
     }
 
+    /// 匯入匯出的結果：成功的訊息或錯誤，跟著聊天設定一起送回去
+    fn chat_notice(&mut self, r: Result<String, String>) {
+        let mut v = crate::chat::describe();
+        match r {
+            Ok(m) => v["notice"] = json!(m),
+            Err(e) => v["error"] = json!(e),
+        }
+        self.call("chatPrefs", &v);
+    }
+
     fn init(&self) -> Value {
         let mut init = self.data();
         init["status"] = json!(self.status);
@@ -520,6 +542,21 @@ impl Settings {
                 p.mode = ok(mode, &["manual", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"]);
                 p.save();
                 self.chat_reply(None);
+            }
+            Cmd::QuitAll => {
+                let _ = fs::write(config::dir().join("open-settings"), "quit");
+            }
+            Cmd::ChatExport { path, keys } => {
+                let r = crate::chat::backup::export(&path, &self.config, keys);
+                self.chat_notice(r);
+            }
+            Cmd::ChatImport { path } => {
+                let mut c = self.config.clone();
+                let r = crate::chat::backup::import(&path, &mut c);
+                if r.is_ok() {
+                    self.store(c, true);
+                }
+                self.chat_notice(r);
             }
             Cmd::CheckUpdate => {
                 let tx = self.tx.clone();

@@ -9,6 +9,7 @@ import 'model.dart';
 import 'shell.dart';
 import 'settings_chat.dart';
 import 'ui.dart';
+import 'win.dart';
 
 Widget page() => switch (shell.tab) {
       'home' => const HomePage(),
@@ -58,7 +59,10 @@ class MiscPage extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Card2([
         R([gt('開機自動啟動'), Sw(ST['autostart'] == true, (v) => Bridge.send({'cmd': 'autostart', 'on': v}))]),
+        R([gt('顯示桌面寵物', '關掉時人物會藏起來、不跑動畫，只留聊天視窗。'), Sw(C['pet'] != false, (v) => _set('pet', v))]),
         R([gt('點一下會說話'), Sw(C['talk'] == true, (v) => _set('talk', v))]),
+        if (hasChat)
+          R([gt('點人物打開聊天', '在人物旁邊打開一個小聊天視窗。'), Sw(C['click_chat'] == true, (v) => _set('click_chat', v))]),
       ]),
       h2('介面大小'),
       Card2([
@@ -78,11 +82,15 @@ class MiscPage extends StatelessWidget {
                 _scaleLive = null;
                 C['scale'] = v.round();
                 model.save();
+                Win.fit(); // 視窗也跟著變大變小
               },
             ),
           ),
           SizedBox(width: 44, child: Text('${scale.round()}%', textAlign: TextAlign.right, style: body)),
-          Btn('還原', C['scale'] == 100 ? null : () => _set('scale', 100)),
+          Btn('還原', C['scale'] == 100 ? null : () {
+            _set('scale', 100);
+            Win.fit();
+          }),
         ]),
         dimRow('只會改變設定視窗的文字和按鈕大小。人物的大小在「外觀與位置」調整。'),
       ]),
