@@ -458,7 +458,7 @@ fn all_sources(prefs: &prefs::Prefs, path: Option<&str>) -> Vec<Source> {
             v.push(Source {
                 id: "local-codex".into(),
                 name: "本機 · Codex".into(),
-                symbol: "cpu",
+                symbol: "logo:codex",
                 backend: Backend::Acp("codex-acp".into()),
                 removable: false,
             });
@@ -481,6 +481,7 @@ fn all_sources(prefs: &prefs::Prefs, path: Option<&str>) -> Vec<Source> {
                 "api" => "globe",
                 _ if a.command.contains("agy") => "logo:antigravity",
                 _ if a.command.contains("copilot") => "logo:copilot",
+                _ if a.command.contains("codex") => "logo:codex",
                 _ => "cpu",
             };
             v.push(Source {

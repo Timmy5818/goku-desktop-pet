@@ -132,7 +132,7 @@ class _Accounts extends StatelessWidget {
   const _Accounts();
 
   Widget _logo(String tool) {
-    final asset = {'claude': 'claude', 'agy': 'antigravity', 'copilot': 'copilot'}[tool];
+    final asset = {'claude': 'claude', 'agy': 'antigravity', 'copilot': 'copilot', 'codex': 'codex'}[tool];
     if (asset == null) return Icon(Icons.memory, size: 26, color: p.dim);
     return Image.asset('assets/ai/$asset.png', width: 28, height: 28, color: tool == 'copilot' ? p.ink : null);
   }
