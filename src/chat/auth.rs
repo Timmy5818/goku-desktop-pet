@@ -337,11 +337,11 @@ pub fn open_terminal(title: &str, line: &str, path: Option<&str>) -> Result<std:
 pub fn wait_done(done: &std::path::Path, limit: Duration) -> Option<i32> {
     let start = Instant::now();
     while start.elapsed() < limit {
-        if let Ok(t) = std::fs::read_to_string(done) {
-            if t.ends_with('\n') || t.ends_with("\r\n") || !t.trim().is_empty() {
-                let _ = std::fs::remove_file(done);
-                return Some(t.trim().parse().unwrap_or(1));
-            }
+        if let Ok(t) = std::fs::read_to_string(done)
+            && !t.trim().is_empty()
+        {
+            let _ = std::fs::remove_file(done);
+            return Some(t.trim().parse().unwrap_or(1));
         }
         thread::sleep(Duration::from_millis(500));
     }

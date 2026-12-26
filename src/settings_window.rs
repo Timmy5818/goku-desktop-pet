@@ -626,11 +626,11 @@ impl Settings {
                         };
                     } else if let Err(e) = r {
                         v = json!({"failed": e});
-                    } else if action == "logout" {
-                        if let Some((tool, ssh)) = auth_target(&key) {
-                            let path = if ssh.is_none() { crate::chat::claude_login_path() } else { None };
-                            v = crate::chat::auth::status(&tool, ssh.as_ref(), path.as_deref());
-                        }
+                    } else if action == "logout"
+                        && let Some((tool, ssh)) = auth_target(&key)
+                    {
+                        let path = if ssh.is_none() { crate::chat::claude_login_path() } else { None };
+                        v = crate::chat::auth::status(&tool, ssh.as_ref(), path.as_deref());
                     }
                     let _ = tx.send(Event::Auth(key, v));
                 });
@@ -845,11 +845,12 @@ fn auth_target(key: &str) -> Option<(String, Option<crate::chat::remote::Ssh>)> 
 fn auth_action(key: &str, action: &str) -> Result<Option<PathBuf>, String> {
     use crate::chat::auth;
     let (tool, ssh) = auth_target(key).ok_or("找不到這個來源")?;
-    if action == "install" && ssh.is_none() {
-        if let Some(url) = auth::site(&tool) {
-            let _ = open::that_detached(url);
-            return Ok(None);
-        }
+    if action == "install"
+        && ssh.is_none()
+        && let Some(url) = auth::site(&tool)
+    {
+        let _ = open::that_detached(url);
+        return Ok(None);
     }
     let cmd = auth::command(&tool, action, ssh.is_some()).ok_or("這個工具不支援")?;
     let path = if ssh.is_none() { crate::chat::claude_login_path() } else { None };
