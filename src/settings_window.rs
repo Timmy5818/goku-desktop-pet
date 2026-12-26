@@ -152,6 +152,16 @@ enum Cmd {
     ChatImport {
         path: PathBuf,
     },
+    /// AI 工具的帳號狀態；keys 空的 = 全部（`local:claude`、`<SSH 來源>:claude`）
+    AuthStatus {
+        #[serde(default)]
+        keys: Vec<String>,
+    },
+    /// 登入、登出、安裝（login / logout / install）
+    AuthAction {
+        key: String,
+        action: String,
+    },
     /// 選單「結束筋斗雲（包含桌面寵物）」
     QuitAll,
     /// 聊天視窗的背景圖：複製一份到設定資料夾；None＝拿掉
@@ -179,6 +189,8 @@ enum Event {
     Imported(Outcome, Option<Box<Config>>),
     Opened(Box<Result<Backup, String>>),
     Checked(Result<Option<String>, String>),
+    /// 某個 AI 工具的帳號狀態查好了
+    Auth(String, Value),
 }
 
 /// 畫面程式放在哪裡。開發時用 `app/build` 裡剛做好的。
@@ -578,6 +590,51 @@ impl Settings {
                 }
                 self.chat_notice(r);
             }
+            Cmd::AuthStatus { keys } => {
+                let keys = if keys.is_empty() { auth_keys() } else { keys };
+                for k in keys {
+                    let tx = self.tx.clone();
+                    thread::spawn(move || {
+                        let v = match auth_target(&k) {
+                            Some((tool, ssh)) => {
+                                let path = if ssh.is_none() { crate::chat::claude_login_path() } else { None };
+                                crate::chat::auth::status(&tool, ssh.as_ref(), path.as_deref())
+                            }
+                            None => json!({"error": "找不到這個來源"}),
+                        };
+                        let _ = tx.send(Event::Auth(k, v));
+                    });
+                }
+            }
+            Cmd::AuthAction { key, action } => {
+                let tx = self.tx.clone();
+                thread::spawn(move || {
+                    let r = auth_action(&key, &action);
+                    let mut v = json!({"pending": true});
+                    if let Ok(Some(done)) = &r {
+                        let _ = tx.send(Event::Auth(key.clone(), v.clone()));
+                        // 等終端機裡的指令跑完：成功就重新查一次，失敗就告訴使用者
+                        v = match crate::chat::auth::wait_done(done, std::time::Duration::from_secs(900)) {
+                            Some(0) | None => match auth_target(&key) {
+                                Some((tool, ssh)) => {
+                                    let path = if ssh.is_none() { crate::chat::claude_login_path() } else { None };
+                                    crate::chat::auth::status(&tool, ssh.as_ref(), path.as_deref())
+                                }
+                                None => v,
+                            },
+                            Some(code) => json!({"failed": format!("終端機裡的指令沒有成功（代碼 {code}），請看終端機視窗的訊息")}),
+                        };
+                    } else if let Err(e) = r {
+                        v = json!({"failed": e});
+                    } else if action == "logout" {
+                        if let Some((tool, ssh)) = auth_target(&key) {
+                            let path = if ssh.is_none() { crate::chat::claude_login_path() } else { None };
+                            v = crate::chat::auth::status(&tool, ssh.as_ref(), path.as_deref());
+                        }
+                    }
+                    let _ = tx.send(Event::Auth(key, v));
+                });
+            }
             Cmd::CheckUpdate => {
                 let tx = self.tx.clone();
                 thread::spawn(move || {
@@ -639,6 +696,7 @@ impl Settings {
                     }
                 }
             }
+            Event::Auth(key, v) => self.call("authStatus", &json!({"key": key, "status": v})),
             Event::Checked(r) => {
                 let v = match r {
                     Ok(v) => json!({"latest": v}),
@@ -751,4 +809,66 @@ mod tests {
         ));
         assert!(serde_json::from_str::<Cmd>(r#"{"cmd":"run","arg":"rm"}"#).is_err());
     }
+}
+
+/// 全部要查的帳號：這台電腦的每個工具，加上每個 SSH 來源的 Claude Code
+fn auth_keys() -> Vec<String> {
+    let mut v: Vec<String> = crate::chat::auth::TOOLS.iter().map(|t| format!("local:{t}")).collect();
+    for a in crate::chat::prefs::Prefs::load().added {
+        if a.kind == "ssh" {
+            v.push(format!("{}:claude", a.id));
+        }
+    }
+    v
+}
+
+/// `local:codex` → (codex, 本機)；`ssh-xxx:claude` → (claude, 那台主機)
+fn auth_target(key: &str) -> Option<(String, Option<crate::chat::remote::Ssh>)> {
+    let (who, tool) = key.split_once(':')?;
+    if !crate::chat::auth::TOOLS.contains(&tool) {
+        return None;
+    }
+    if who == "local" {
+        return Some((tool.to_owned(), None));
+    }
+    let a = crate::chat::prefs::Prefs::load().added.into_iter().find(|a| a.id == who && a.kind == "ssh")?;
+    Some((
+        tool.to_owned(),
+        Some(crate::chat::remote::Ssh {
+            host: a.host,
+            jump: (!a.jump.is_empty()).then_some(a.jump),
+        }),
+    ))
+}
+
+/// Ok(Some(檔案)) = 開了終端機，指令跑完會寫進那個檔案
+fn auth_action(key: &str, action: &str) -> Result<Option<PathBuf>, String> {
+    use crate::chat::auth;
+    let (tool, ssh) = auth_target(key).ok_or("找不到這個來源")?;
+    if action == "install" && ssh.is_none() {
+        if let Some(url) = auth::site(&tool) {
+            let _ = open::that_detached(url);
+            return Ok(None);
+        }
+    }
+    let cmd = auth::command(&tool, action, ssh.is_some()).ok_or("這個工具不支援")?;
+    let path = if ssh.is_none() { crate::chat::claude_login_path() } else { None };
+    // npm 裝的工具：這台沒有 Node.js 就先帶去下載頁
+    if ssh.is_none() && cmd.starts_with("npm ") && crate::chat::which("npm", path.as_deref()).is_none() {
+        let _ = open::that_detached("https://nodejs.org/");
+        return Err("要先安裝 Node.js（已經打開下載頁），裝好再按一次".into());
+    }
+    if action == "logout" {
+        return auth::run_quiet(&cmd, ssh.as_ref(), path.as_deref()).map(|()| None);
+    }
+    let what = match action {
+        "login" => "登入",
+        "install" => "安裝",
+        _ => action,
+    };
+    let (title, line) = match &ssh {
+        Some(s) => (format!("筋斗雲：在 {} {what} {}", s.host, auth::name(&tool)), s.terminal_line(&cmd)),
+        None => (format!("筋斗雲：{what} {}", auth::name(&tool)), cmd),
+    };
+    auth::open_terminal(&title, &line, path.as_deref()).map(Some)
 }

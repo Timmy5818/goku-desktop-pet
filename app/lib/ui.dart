@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'bridge.dart';
 import 'glass.dart';
+import 'glass_menu.dart';
 import 'i18n.dart';
 import 'model.dart';
 
@@ -435,29 +436,13 @@ class Pick<T> extends StatelessWidget {
     final box = Builder(
       builder: (ctx) => Tap(
         onTap: () async {
-          final r = ctx.findRenderObject() as RenderBox;
-          final o = r.localToGlobal(Offset.zero, ancestor: Overlay.of(ctx).context.findRenderObject());
-          final v = await showMenu<T>(
+          final at = anchorOf(ctx);
+          final v = await showGlassMenu<T>(
             context: ctx,
-            position: RelativeRect.fromLTRB(o.dx, o.dy + r.size.height + 2, o.dx + r.size.width, 0),
-            color: p.dark ? const Color(0xff2d2e33) : const Color(0xfff6f6f7),
-            elevation: 8,
-            constraints: BoxConstraints(minWidth: r.size.width, maxHeight: 420),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(isMac ? 10 : 8), side: BorderSide(color: p.edge)),
-            menuPadding: const EdgeInsets.all(5),
-            items: [
-              for (final (v, n, ok) in items)
-                PopupMenuItem<T>(
-                  value: v,
-                  enabled: ok,
-                  height: 26,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Row(children: [
-                    SizedBox(width: 18, child: v == value ? ico('check', 13, ok ? p.ink : p.dim, width: 2.2) : null),
-                    Flexible(child: Text(n, overflow: TextOverflow.ellipsis, style: body.copyWith(color: ok ? p.ink : p.na))),
-                  ]),
-                ),
-            ],
+            anchor: at,
+            dark: p.dark,
+            minWidth: at.width,
+            items: [for (final (v, n, ok) in items) GlassMenuItem<T>(v, n, enabled: ok, checked: v == value)],
           );
           if (v != null) onPick(v);
         },

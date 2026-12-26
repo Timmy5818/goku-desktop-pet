@@ -1,6 +1,7 @@
 // 設定視窗：首頁（選「聊天」或「桌面寵物」）和「聊天」那一區的各頁。
 // 外觀、送出鍵、快捷鍵這些存在主設定檔（跟桌面寵物共用，存檔時由桌面寵物那隻檢查）；
 // AI 來源和預設模型存在 chat.json，由設定視窗的管家直接讀寫，聊天視窗會自己發現並更新。
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:file_selector/file_selector.dart';
@@ -46,6 +47,169 @@ class ChatPrefs extends ChangeNotifier {
 }
 
 final chatPrefs = ChatPrefs();
+
+/// AI 工具的帳號狀態（`local:claude`、`<SSH 來源>:claude` → 狀態），管家查好就送來
+class AuthState extends ChangeNotifier {
+  final Map<String, Map> st = {};
+  /// 正在等使用者在終端機裡完成的動作（key → login／install）
+  final Map<String, String> waiting = {};
+  final Map<String, Timer> _polls = {};
+  bool asked = false;
+
+  void take(dynamic a) {
+    final key = '${a['key']}';
+    final v = Map.from(a['status'] as Map? ?? {});
+    if (v['pending'] == true) return; // 終端機打開了，等它
+    if (v['failed'] != null) {
+      _stop(key);
+      st[key] = {...?st[key], 'failed': v['failed']};
+      notifyListeners();
+      return;
+    }
+    if (v['error'] != null && waiting.containsKey(key) && st[key]?['installed'] != null) {
+      // 等待中查失敗（例如剛好在安裝）：先不蓋掉
+    } else {
+      st[key] = v;
+    }
+    final w = waiting[key];
+    if ((w == 'login' && v['signedIn'] == true) || (w == 'install' && v['installed'] == true && v['chat'] != false)) {
+      _stop(key);
+    }
+    notifyListeners();
+  }
+
+  void ask([List<String> keys = const []]) {
+    asked = true;
+    for (final k in keys) {
+      st[k] = {'checking': true};
+    }
+    if (keys.isEmpty) {
+      for (final k in st.keys) {
+        st[k] = {'checking': true};
+      }
+    }
+    Bridge.send({'cmd': 'auth_status', 'keys': keys});
+    notifyListeners();
+  }
+
+  void act(String key, String action) {
+    Bridge.send({'cmd': 'auth_action', 'key': key, 'action': action});
+    if (action == 'logout') {
+      st[key] = {'checking': true};
+    } else {
+      // 在終端機完成後自動更新：每 4 秒查一次，最多 5 分鐘
+      _stop(key);
+      waiting[key] = action;
+      var left = 75;
+      _polls[key] = Timer.periodic(const Duration(seconds: 4), (_) {
+        if (--left <= 0) {
+          _stop(key);
+          notifyListeners();
+          return;
+        }
+        Bridge.send({'cmd': 'auth_status', 'keys': [key]});
+      });
+    }
+    notifyListeners();
+  }
+
+  void cancel(String key) {
+    _stop(key);
+    notifyListeners();
+  }
+
+  void _stop(String key) {
+    _polls.remove(key)?.cancel();
+    waiting.remove(key);
+  }
+}
+
+final authState = AuthState();
+
+const _toolNames = {'claude': 'Claude Code', 'agy': 'Antigravity', 'codex': 'Codex', 'copilot': 'GitHub Copilot'};
+
+class _Accounts extends StatelessWidget {
+  const _Accounts();
+
+  Widget _logo(String tool) {
+    final asset = {'claude': 'claude', 'agy': 'antigravity', 'copilot': 'copilot'}[tool];
+    if (asset == null) return Icon(Icons.memory, size: 26, color: p.dim);
+    return Image.asset('assets/ai/$asset.png', width: 28, height: 28, color: tool == 'copilot' ? p.ink : null);
+  }
+
+  String _state(String tool, Map v) {
+    if (v.isEmpty || v['checking'] == true) return tr('檢查中…');
+    if (v['failed'] != null) return tr('${v['failed']}');
+    if (v['error'] != null) return '${tr('查不到')}：${v['error']}';
+    if (v['installed'] == false) return tr('沒有安裝');
+    final ver = v['version'] != null ? '${tr('版本')} ${v['version']}' : null;
+    final parts = <String>[];
+    if (v['signedIn'] == true) {
+      parts.add(tr('已登入'));
+      for (final k in ['account', 'how', 'plan']) {
+        final x = v[k];
+        if (x is String && x.isNotEmpty) parts.add(tr(x));
+      }
+    } else {
+      parts.add(tr('還沒登入'));
+    }
+    if (ver != null) parts.add(ver);
+    if (tool == 'codex' && v['chat'] == false) parts.add(tr('聊天還要裝 codex-acp'));
+    return parts.join(' · ');
+  }
+
+  Widget _row(String key, String tool, String title) {
+    final v = authState.st[key] ?? {};
+    final w = authState.waiting[key];
+    final busy = v.isEmpty || v['checking'] == true;
+    final installed = v['installed'] == true;
+    final signed = v['signedIn'] == true;
+    final remote = !key.startsWith('local:');
+    final ok = installed && signed && !(tool == 'codex' && v['chat'] == false);
+    return R([
+      _logo(tool),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: boldS),
+          Text(
+            w != null ? tr(w == 'login' ? '請在打開的終端機視窗裡完成登入，好了會自動更新' : '請在打開的終端機視窗裡看安裝進度，好了會自動更新') : _state(tool, v),
+            style: dimS.copyWith(color: w == null && v['failed'] != null ? p.bad : (w == null && ok ? p.ok : null)),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ]),
+      ),
+      if (w != null)
+        Btn('不等了', () => authState.cancel(key))
+      else if (!busy) ...[
+        if (v['installed'] == false && !(remote && tool == 'agy')) Btn(tool == 'agy' ? '下載…' : '安裝…', () => authState.act(key, 'install')),
+        if (installed && tool == 'codex' && v['chat'] == false) Btn('安裝 codex-acp…', () => authState.act(key, 'install')),
+        if (installed && !signed) Btn('登入…', () => authState.act(key, 'login'), kind: BtnKind.main),
+        if (installed && signed) Btn('重新登入…', () => authState.act(key, 'login')),
+        if (installed && signed && tool != 'copilot') Btn('登出', () => authState.act(key, 'logout'), kind: BtnKind.bad),
+      ],
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: authState,
+        builder: (context, _) {
+          if (!authState.asked) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => authState.ask());
+          }
+          final ssh = chatPrefs.sources.where((s) => s['kind'] == 'ssh').toList();
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Card2([
+              dimRow('登入要在終端機視窗裡完成：按「登入…」會打開終端機跑那個工具自己的登入指令（多半會開瀏覽器）。筋斗雲不會看到你的密碼。'),
+              for (final tool in _toolNames.keys) _row('local:$tool', tool, '${tr('這台電腦')} · ${_toolNames[tool]}'),
+              for (final s in ssh) _row('${s['id']}:claude', 'claude', '${s['name']}'),
+              R(main: MainAxisAlignment.end, [Btn('重新檢查', () => authState.ask())]),
+            ]),
+          ]);
+        },
+      );
+}
 
 void _set(String k, dynamic v) {
   C[k] = v;
@@ -306,6 +470,9 @@ class ChatSourcesPage extends StatelessWidget {
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (chatPrefs.error != null)
               Padding(padding: const EdgeInsets.only(bottom: 10), child: t(chatPrefs.error!, style: body.copyWith(color: p.bad))),
+            h2('AI 帳號', first: true),
+            const _Accounts(),
+            h2('聊天來源'),
             Card2([for (final s in chatPrefs.sources) _row(s)]),
             h2('新增來源'),
             Card2([

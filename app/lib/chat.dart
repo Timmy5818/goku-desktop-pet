@@ -14,6 +14,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'bridge.dart';
 import 'glass.dart';
+import 'glass_menu.dart';
 import 'i18n.dart' show tr;
 import 'i18n.dart' as i18n;
 import 'menu.dart';
@@ -94,22 +95,16 @@ Future<dynamic> _call(String m, [dynamic a]) async {
 Future<int> _flutterMenu(List<String> items, Offset at, int checked) async {
   final ctx = navKey.currentContext;
   if (ctx == null) return -1;
-  final r = await showMenu<int>(
+  final r = await showGlassMenu<int>(
     context: ctx,
-    position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx + 1, at.dy + 1),
+    anchor: Rect.fromLTWH(at.dx, at.dy - 3, 1, 1),
+    dark: p.dark,
     items: [
       for (var i = 0; i < items.length; i++)
         if (items[i] == '-')
-          const PopupMenuDivider()
+          const GlassMenuItem.divider()
         else
-          PopupMenuItem<int>(
-            value: i,
-            height: 32,
-            child: Row(children: [
-              SizedBox(width: 18, child: i == checked ? const Icon(Icons.check, size: 14) : null),
-              Text(tr(items[i]), style: const TextStyle(fontSize: 13)),
-            ]),
-          ),
+          GlassMenuItem<int>(i, tr(items[i]), checked: i == checked, danger: items[i].startsWith('刪除')),
     ],
   );
   return r ?? -1;
@@ -119,16 +114,12 @@ Future<String?> _promptDialog(String title, String value, {String ok = '好'}) a
   final ctx = navKey.currentContext;
   if (ctx == null) return null;
   final c = TextEditingController(text: value);
-  final r = await showDialog<String>(
+  final r = await showGlassDialog<String>(
     context: ctx,
-    builder: (ctx) => AlertDialog(
-      title: Text(tr(title), style: const TextStyle(fontSize: 15)),
-      content: TextField(controller: c, autofocus: true, onSubmitted: (v) => Navigator.pop(ctx, v)),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('取消'))),
-        TextButton(onPressed: () => Navigator.pop(ctx, c.text), child: Text(tr(ok))),
-      ],
-    ),
+    dark: p.dark,
+    title: tr(title),
+    body: (d) => glassField(c, dark: p.dark, autofocus: true, onSubmitted: (v) => Navigator.pop(d, v)),
+    actions: [(tr('取消'), () => null, false, false), (tr(ok), () => c.text, true, false)],
   );
   c.dispose();
   return r?.trim();
@@ -137,16 +128,12 @@ Future<String?> _promptDialog(String title, String value, {String ok = '好'}) a
 Future<bool> _confirm(String title, String info, String ok) async {
   final ctx = navKey.currentContext;
   if (ctx == null) return false;
-  final r = await showDialog<bool>(
+  final r = await showGlassDialog<bool>(
     context: ctx,
-    builder: (ctx) => AlertDialog(
-      title: Text(tr(title), style: const TextStyle(fontSize: 15)),
-      content: Text(tr(info), style: const TextStyle(fontSize: 13)),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('取消'))),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr(ok), style: const TextStyle(color: Color(0xffff3b30)))),
-      ],
-    ),
+    dark: p.dark,
+    title: tr(title),
+    body: (_) => Text(tr(info)),
+    actions: [(tr('取消'), () => false, false, false), (tr(ok), () => true, true, true)],
   );
   return r == true;
 }
@@ -156,28 +143,17 @@ Future<List<String>?> _form(String title, String info, List<(String, String, boo
   final ctx = navKey.currentContext;
   if (ctx == null) return null;
   final cs = [for (final _ in fields) TextEditingController()];
-  final r = await showDialog<bool>(
+  final r = await showGlassDialog<bool>(
     context: ctx,
-    builder: (ctx) => AlertDialog(
-      title: Text(tr(title), style: const TextStyle(fontSize: 15)),
-      content: SizedBox(
-        width: 360,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(tr(info), style: const TextStyle(fontSize: 12.5)),
-          const SizedBox(height: 10),
-          for (var i = 0; i < fields.length; i++)
-            TextField(
-              controller: cs[i],
-              obscureText: fields[i].$3,
-              decoration: InputDecoration(labelText: tr(fields[i].$1), hintText: tr(fields[i].$2), isDense: true),
-            ),
-        ]),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('取消'))),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('新增'))),
-      ],
-    ),
+    dark: p.dark,
+    title: tr(title),
+    body: (_) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(tr(info), style: const TextStyle(fontSize: 12.5)),
+      const SizedBox(height: 10),
+      for (var i = 0; i < fields.length; i++)
+        glassField(cs[i], dark: p.dark, label: tr(fields[i].$1), hint: tr(fields[i].$2), secret: fields[i].$3, autofocus: i == 0),
+    ]),
+    actions: [(tr('取消'), () => false, false, false), (tr('新增'), () => true, true, false)],
   );
   final out = r == true ? cs.map((c) => c.text.trim()).toList() : null;
   for (final c in cs) {
@@ -937,8 +913,8 @@ void regenerate() {
 
 // 開發用：KINTOUN_CHAT_SHOT=資料夾 時每 3 秒把聊天畫面（Flutter 畫的部分）存成 c00.png、c01.png…
 final chatShotKey = GlobalKey();
-Future<void> chatShots() async {
-  final dir = Platform.environment['KINTOUN_CHAT_SHOT'];
+Future<void> chatShots({String env = 'KINTOUN_CHAT_SHOT', String prefix = 'c', GlobalKey? key}) async {
+  final dir = Platform.environment[env];
   if (dir == null) return;
   for (var i = 0;; i++) {
     await Future.delayed(const Duration(seconds: 3));
@@ -946,12 +922,12 @@ Future<void> chatShots() async {
       SchedulerBinding.instance.scheduleForcedFrame();
       await Future.delayed(const Duration(milliseconds: 50));
     }
-    final b = chatShotKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    final b = (key ?? chatShotKey).currentContext?.findRenderObject() as RenderRepaintBoundary?;
     if (b == null) continue;
     final img = await b.toImage(pixelRatio: 1);
     final d = await img.toByteData(format: ui.ImageByteFormat.png);
-    File('$dir/c${i.toString().padLeft(3, '0')}.png').writeAsBytesSync(d!.buffer.asUint8List());
-    File('$dir/c${(i - 20).toString().padLeft(3, '0')}.png').delete().ignore(); // 只留最近 20 張
+    File('$dir/$prefix${i.toString().padLeft(3, '0')}.png').writeAsBytesSync(d!.buffer.asUint8List());
+    File('$dir/$prefix${(i - 20).toString().padLeft(3, '0')}.png').delete().ignore(); // 只留最近 20 張
   }
 }
 

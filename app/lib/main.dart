@@ -46,6 +46,8 @@ Future<void> main() async {
     }
     autoShots();
   });
+  // 開發用：KINTOUN_SET_SHOT=資料夾 時每 3 秒把設定視窗存成 s000.png…（實機測試用）
+  chatShots(env: 'KINTOUN_SET_SHOT', prefix: 's', key: shotKey);
   Bridge.on('onData', (d) {
     final z = model.c['scale'], l = lang;
     model.data(d);
@@ -59,6 +61,7 @@ Future<void> main() async {
   Bridge.on('focus', (_) => Win.focus());
   Bridge.on('area', (a) => shell.goArea('$a', first: true));
   Bridge.on('chatPrefs', (a) => chatPrefs.take(a));
+  Bridge.on('authStatus', (a) => authState.take(a));
   Bridge.start();
   Bridge.send({'cmd': 'ready'});
   runApp(const Root());

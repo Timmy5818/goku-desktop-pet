@@ -6,13 +6,14 @@
 
 mod acp;
 mod api;
+pub mod auth;
 pub mod backup;
 pub mod approve;
 mod claude;
 mod git;
 mod history;
 pub mod prefs;
-mod remote;
+pub mod remote;
 mod store;
 
 use crate::link;
@@ -307,7 +308,12 @@ fn home() -> String {
 }
 
 /// 在 PATH（含使用者終端機的 PATH）和常見的安裝位置裡找指令
-fn which(name: &str, path: Option<&str>) -> Option<PathBuf> {
+/// 使用者終端機裡的 PATH（找得到 npm 裝的工具）
+pub fn claude_login_path() -> Option<String> {
+    claude::login_path()
+}
+
+pub(crate) fn which(name: &str, path: Option<&str>) -> Option<PathBuf> {
     let p = path
         .map(String::from)
         .or_else(|| std::env::var("PATH").ok())
@@ -444,6 +450,16 @@ fn all_sources(prefs: &prefs::Prefs, path: Option<&str>) -> Vec<Source> {
                 name: "本機 · Copilot".into(),
                 symbol: "logo:copilot",
                 backend: Backend::Acp("copilot --acp --stdio".into()),
+                removable: false,
+            });
+        }
+        // Codex 要透過 codex-acp 這個轉接器才能聊（AI 來源頁可以一鍵安裝）
+        if which("codex-acp", p).is_some() {
+            v.push(Source {
+                id: "local-codex".into(),
+                name: "本機 · Codex".into(),
+                symbol: "cpu",
+                backend: Backend::Acp("codex-acp".into()),
                 removable: false,
             });
         }

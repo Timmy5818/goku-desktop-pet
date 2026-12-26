@@ -102,6 +102,32 @@ impl Ssh {
         Ok(String::from_utf8_lossy(&o.stdout).into_owned())
     }
 
+    /// 跑一段指令，連結束代碼一起拿回來（看登入狀態用）
+    pub fn run(&self, script: &str) -> Result<(i32, String), String> {
+        let mut c = self.base();
+        self.remote(&mut c, &format!("{script}\necho; echo __EXIT=$?"));
+        let o = c.output().map_err(|e| format!("ssh 打不開：{e}"))?;
+        let out = String::from_utf8_lossy(&o.stdout).into_owned();
+        let Some((body, code)) = out.rsplit_once("__EXIT=") else {
+            let err = String::from_utf8_lossy(&o.stderr);
+            return Err(err.lines().last().unwrap_or("連不上").trim().to_owned());
+        };
+        Ok((code.trim().parse().unwrap_or(1), body.trim_end().to_owned()))
+    }
+
+    /// 在終端機視窗裡打開這台主機跑指令（登入要輸入或貼上東西時用）
+    pub fn terminal_line(&self, script: &str) -> String {
+        let mut v = vec!["ssh".to_owned(), "-t".into()];
+        if let Some(j) = self.jump.as_deref().filter(|j| !j.is_empty()) {
+            v.push("-J".into());
+            v.push(sq(j));
+        }
+        v.push(sq(&self.host));
+        v.push("--".into());
+        v.push(sq(&format!("bash -lc {}", sq(script))));
+        v.join(" ")
+    }
+
     pub fn list(&self) -> Result<Vec<history::Item>, String> {
         Ok(parse_list(&self.output(LIST_SH)?))
     }

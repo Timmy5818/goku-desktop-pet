@@ -8,6 +8,7 @@ import 'i18n.dart';
 import 'model.dart';
 import 'pages.dart' show Dashed;
 import 'shell.dart';
+import 'glass_menu.dart';
 import 'ui.dart';
 
 /// 有側欄的小視窗（台詞、顯示時機）的骨架
@@ -783,20 +784,11 @@ class ColorBox extends StatelessWidget {
   Widget build(BuildContext context) => Builder(
         builder: (ctx) => Tap(
           onTap: () async {
-            final r = ctx.findRenderObject() as RenderBox;
-            final o = r.localToGlobal(Offset.zero, ancestor: Overlay.of(ctx).context.findRenderObject());
-            final v = await showMenu<String>(
+            final v = await showGlassMenu<String>(
               context: ctx,
-              position: RelativeRect.fromLTRB(o.dx - 160, o.dy + 30, o.dx + 34, 0),
-              color: p.dark ? const Color(0xff2d2e33) : const Color(0xfff6f6f7),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: p.edge)),
-              items: [
-                PopupMenuItem<String>(
-                  enabled: false,
-                  padding: const EdgeInsets.all(8),
-                  child: _ColorGrid(value, (c) => Navigator.of(ctx).pop(c)),
-                ),
-              ],
+              anchor: anchorOf(ctx),
+              dark: p.dark,
+              items: [GlassMenuItem<String>.custom((pick) => Padding(padding: const EdgeInsets.all(3), child: _ColorGrid(value, pick)))],
             );
             if (v != null) onChanged(v);
           },

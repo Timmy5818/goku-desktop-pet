@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'bridge.dart';
 import 'glass.dart';
+import 'glass_menu.dart';
 import 'children.dart';
 import 'i18n.dart';
 import 'menu.dart';
@@ -338,15 +339,11 @@ class Bar extends StatelessWidget {
   Widget more<T>(List<T> rest, String Function(T) name, ValueChanged<T> pick) => Builder(
         builder: (ctx) => Tap(
           onTap: () async {
-            final r = ctx.findRenderObject() as RenderBox;
-            final o = r.localToGlobal(Offset.zero, ancestor: Overlay.of(ctx).context.findRenderObject());
-            final v = await showMenu<T>(
+            final v = await showGlassMenu<T>(
               context: ctx,
-              position: RelativeRect.fromLTRB(o.dx + 15, o.dy + 56, o.dx + 63, 0),
-              color: p.dark ? const Color(0xff2d2e33) : const Color(0xfff6f6f7),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(isMac ? 10 : 8), side: BorderSide(color: p.edge)),
-              menuPadding: const EdgeInsets.all(5),
-              items: [for (final k in rest) PopupMenuItem(value: k, height: 26, child: Text(name(k), style: body))],
+              anchor: anchorOf(ctx),
+              dark: p.dark,
+              items: [for (final k in rest) GlassMenuItem<T>(k, name(k))],
             );
             if (v != null) pick(v);
           },
