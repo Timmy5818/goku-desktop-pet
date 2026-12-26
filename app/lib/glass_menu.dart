@@ -60,10 +60,11 @@ class _MenuRoute<T> extends PopupRoute<T> {
   bool get barrierDismissible => true;
   @override
   String? get barrierLabel => 'menu';
+  // 不用淡入淡出：聊天視窗在 macOS 上動畫有時會卡在第一格（選單就一直是透明的）；系統選單本來也是瞬間出現
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 90);
+  Duration get transitionDuration => Duration.zero;
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 160);
+  Duration get reverseTransitionDuration => Duration.zero;
 
   @override
   Widget buildPage(BuildContext context, Animation<double> a, Animation<double> b) => CustomSingleChildLayout(
@@ -71,9 +72,6 @@ class _MenuRoute<T> extends PopupRoute<T> {
         child: _Menu<T>(this),
       );
 
-  @override
-  Widget buildTransitions(BuildContext context, Animation<double> a, Animation<double> b, Widget child) =>
-      FadeTransition(opacity: CurvedAnimation(parent: a, curve: Curves.easeOut), child: child);
 }
 
 class _Place extends SingleChildLayoutDelegate {
@@ -263,11 +261,8 @@ Future<T?> showGlassDialog<T>({
     barrierDismissible: true,
     barrierLabel: 'dialog',
     barrierColor: Colors.black.withValues(alpha: dark ? .35 : .18),
-    transitionDuration: const Duration(milliseconds: 140),
-    transitionBuilder: (ctx, a, b, child) => FadeTransition(
-      opacity: CurvedAnimation(parent: a, curve: Curves.easeOut),
-      child: ScaleTransition(scale: Tween(begin: .96, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOut)), child: child),
-    ),
+    transitionDuration: Duration.zero, // 同上：不靠動畫
+    transitionBuilder: (ctx, a, b, child) => child,
     pageBuilder: (ctx, a, b) {
       final radius = BorderRadius.circular(14);
       Widget btn((String, T? Function(), bool, bool) x) {
