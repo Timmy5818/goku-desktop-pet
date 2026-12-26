@@ -154,6 +154,10 @@ Rust 端寫三種接法，各家輸出先轉成同一種內部格式，畫面只
   2. App 內即時顯示 `.model3.json`：先向 Live2D 申請擴充型應用的審核與授權；Core 讓使用者自己下載。
 - 參考：https://www.live2d.com/en/sdk/license/
 
+## 待做：AI 來源登入（2026-12-26 使用者提出）
+
+- AI 來源要能直接登入 Claude Code／agy／Codex／GitHub Copilot，參考 siteboon/claudecodeui 的做法。動工前先查各家官方登入方式與條款（只啟動官方 CLI 的登入流程，不碰帳密）。
+
 ## 待決定
 
 - [ ] Codex、Copilot 要在有安裝的電腦上實測（Claude Code、Antigravity 已實測）

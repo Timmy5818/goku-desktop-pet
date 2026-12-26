@@ -181,6 +181,7 @@ class Side extends StatelessWidget {
     ('c_sources', 'AI 來源', 'source'),
     ('c_model', '模型與權限', 'model'),
     ('c_look', '外觀與玻璃', 'look'),
+    ('c_pet', '聊天寵物', 'pet'),
     ('c_keys', '快捷鍵與語音', 'keys'),
     ('about', '關於', 'about'),
   ];
@@ -243,7 +244,8 @@ class NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
-        child: Tap(
+        // 沒裝桌面寵物時「聊天寵物」反白（點進去會看到要安裝的提示）
+        child: Opacity(opacity: k == 'c_pet' && !hasPet ? .4 : 1, child: Tap(
           onTap: () => shell.go(k),
           child: shell.tab == k
               ? Glass(
@@ -268,7 +270,7 @@ class NavItem extends StatelessWidget {
                     t(n, style: body.copyWith(fontSize: 14)),
                   ]),
                 ),
-        ),
+        )),
       );
 }
 

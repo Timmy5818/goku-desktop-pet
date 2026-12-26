@@ -51,6 +51,9 @@ description: 開發、修改、測試、打包或發布「筋斗雲」時使用�
 
 ## 踩過的坑
 
+- **const widget 不會重畫**：外層 ListenableBuilder 重建時，`const` 的子 widget 會被跳過。設定頁的 `page()` 不要回傳 const；包在 const 裡的（`_Pane`、`_CornerPet`、`ChatBackdrop`）要自己 `ListenableBuilder(listenable: chat)`。只用「直接餵資料」測會漏掉（資料剛好先到）。
+- **實測流程**（回報完成前必做）：`KINTOUN_CHAT_SHOT=資料夾 /Applications/筋斗雲.app/Contents/MacOS/kintoun` 啟動真的程式（持續拍聊天畫面，只留最近 20 張）；設定視窗用選單列「前往」換頁，先 AXRaise（被蓋住的 Flutter 視窗不重畫、點不到），系統開關用 AX `click UI element`，Flutter 控制項用 CGEvent 照座標點（座標用 `GOKU_SHOT` 截圖量），再讀 settings.json 確認存了。`KINTOUN_DEBUG=1`＋debug 版 kintoun 會印出畫面收到的呼叫。測完改回使用者原本的設定。
+
 **共通**
 - 像素一律是 BGRA，而且顏色**已經乘上透明度**。縮放要在乘過之後做，不然邊緣會有黑邊。縮放後顏色不能大於透明度，否則 Windows 會出現亮點。
 - 整支動畫不壓縮要一百多 MB。現在用 LZ4 壓著放，播到哪解到哪。不要改成全部攤開。

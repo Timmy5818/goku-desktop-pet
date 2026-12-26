@@ -232,6 +232,9 @@ class ChatModel extends ChangeNotifier {
   bool claude = true;
   bool busy = false;
   /// 背景圖與角落的桌面寵物（設定視窗改的）
+  String fontFamily = '', codeFont = '';
+  int fontWeight = 400;
+  double lineHeight = 1, letterSpacing = 0;
   String? bg;
   double bgOpacity = .35, bgZoom = 1, bgX = 0, bgY = 0, bgBlur = 0;
   String bgFit = 'cover';
@@ -676,6 +679,11 @@ void startChat() {
     if (nativeUi) chatMenu();
     if (nativeUi) _call('appearance', chat.theme); // 系統的側欄和工具列也跟著換深淺
     if (nativeUi) _call('font', chat.font); // 系統的側欄和標題也跟著放大縮小
+    chat.fontFamily = '${a['fontFamily'] ?? ''}';
+    chat.codeFont = '${a['codeFont'] ?? ''}';
+    chat.fontWeight = (a['fontWeight'] as num? ?? 400).toInt();
+    chat.lineHeight = (a['lineHeight'] as num? ?? 100) / 100;
+    chat.letterSpacing = (a['letterSpacing'] as num? ?? 0) / 10;
     chat.bg = a['bg'] as String?;
     chat.bgOpacity = (a['bgOpacity'] as num? ?? 35) / 100;
     chat.bgFit = '${a['bgFit'] ?? 'cover'}';
@@ -932,7 +940,7 @@ final chatShotKey = GlobalKey();
 Future<void> chatShots() async {
   final dir = Platform.environment['KINTOUN_CHAT_SHOT'];
   if (dir == null) return;
-  for (var i = 0; i < 40; i++) {
+  for (var i = 0;; i++) {
     await Future.delayed(const Duration(seconds: 3));
     for (var k = 0; k < 10; k++) {
       SchedulerBinding.instance.scheduleForcedFrame();
@@ -942,7 +950,8 @@ Future<void> chatShots() async {
     if (b == null) continue;
     final img = await b.toImage(pixelRatio: 1);
     final d = await img.toByteData(format: ui.ImageByteFormat.png);
-    File('$dir/c${i.toString().padLeft(2, '0')}.png').writeAsBytesSync(d!.buffer.asUint8List());
+    File('$dir/c${i.toString().padLeft(3, '0')}.png').writeAsBytesSync(d!.buffer.asUint8List());
+    File('$dir/c${(i - 20).toString().padLeft(3, '0')}.png').delete().ignore(); // 只留最近 20 張
   }
 }
 
@@ -1011,9 +1020,24 @@ class _C {
   static Color get field => d ? const Color(0xff2a2a2c) : const Color(0xffffffff);
 }
 
-TextStyle _s(double size, {Color? c, FontWeight w = FontWeight.w400, double h = 1.5}) =>
-    TextStyle(fontSize: size, color: c ?? _C.ink, fontWeight: w, height: h, fontFamilyFallback: fonts);
-TextStyle _m(double size, Color c) => TextStyle(fontSize: size, color: c, height: 1.5, fontFamily: 'Menlo', fontFamilyFallback: mono);
+// 設定裡的字體、粗細、行高、字距（像 Tabby 那樣可以調）
+TextStyle _s(double size, {Color? c, FontWeight w = FontWeight.w400, double h = 1.5}) => TextStyle(
+      fontSize: size,
+      color: c ?? _C.ink,
+      fontWeight: w == FontWeight.w400 ? FontWeight.values[(chat.fontWeight ~/ 100 - 1).clamp(0, 8)] : w,
+      height: h >= 1.4 ? h * chat.lineHeight : h, // 內文才套行高，按鈕和小字不動
+      letterSpacing: chat.letterSpacing,
+      fontFamily: chat.fontFamily.isEmpty ? null : chat.fontFamily,
+      fontFamilyFallback: fonts,
+    );
+TextStyle _m(double size, Color c) => TextStyle(
+      fontSize: size,
+      color: c,
+      height: 1.5 * chat.lineHeight,
+      letterSpacing: chat.letterSpacing,
+      fontFamily: chat.codeFont.isEmpty ? (Platform.isWindows ? 'Consolas' : 'Menlo') : chat.codeFont,
+      fontFamilyFallback: mono,
+    );
 
 Widget _w(Widget c) => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: SizedBox(width: double.infinity, child: c)));
 
@@ -1085,8 +1109,11 @@ class _PaneState extends State<_Pane> {
     setState(() => far = false);
   }
 
+  // 自己聽 chat（外面包了 const 的 ChatBackdrop，不能靠外面重畫）
   @override
-  Widget build(BuildContext context) => DropTarget(
+  Widget build(BuildContext context) => ListenableBuilder(listenable: chat, builder: (context, _) => _drop());
+
+  Widget _drop() => DropTarget(
         // 檔案拖進來就變成附件
         onDragDone: (d) {
           for (final f in d.files) {
@@ -2742,26 +2769,36 @@ class ChatBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(listenable: chat, builder: (context, _) => _stack());
+  /// 角落人物要顯示嗎：只在打開的對話裡（新對話選 AI、剛打開的空白畫面不顯示）
+  static bool get petShown => chat.pet && chat.opened && !(chat.picking && chat.msgs.isEmpty);
 
-  Widget _stack() => Stack(fit: StackFit.expand, children: [
-        ColoredBox(color: _C.bg),
-        if (chat.bg != null && chat.bgOpacity > 0)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: ChatBg(
-                path: chat.bg!,
-                opacity: chat.bgOpacity,
-                fit: chat.bgFit,
-                zoom: chat.bgZoom,
-                x: chat.bgX,
-                y: chat.bgY,
-                blur: chat.bgBlur,
+  Widget _stack() => LayoutBuilder(builder: (context, box) {
+        // 人物不能擋到任何東西：對話欄最寬 760 置中，兩旁空白夠放就放旁邊；不夠就把對話區往另一邊擠，讓出位置
+        final size = math.min(chat.petSize, math.min(box.maxWidth, box.maxHeight) * .25);
+        final need = petShown ? size + 28 : 0.0;
+        final margin = (box.maxWidth - 760) / 2;
+        final pad = need > margin || chat.gitOpen ? need : 0.0; // Git 面板打開時旁邊不是空白，一定要讓出位置
+        final right = chat.petCorner.endsWith('r');
+        return Stack(fit: StackFit.expand, children: [
+          ColoredBox(color: _C.bg),
+          if (chat.bg != null && chat.bgOpacity > 0)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ChatBg(
+                  path: chat.bg!,
+                  opacity: chat.bgOpacity,
+                  fit: chat.bgFit,
+                  zoom: chat.bgZoom,
+                  x: chat.bgX,
+                  y: chat.bgY,
+                  blur: chat.bgBlur,
+                ),
               ),
             ),
-          ),
-        child,
-        if (chat.pet) const _CornerPet(),
-      ]);
+          Padding(padding: EdgeInsets.only(left: right ? 0 : pad, right: right ? pad : 0), child: child),
+          if (petShown) _CornerPet(size: size),
+        ]);
+      });
 }
 
 /// 背景圖：怎麼放、放大、位置、模糊、透明度（設定視窗的預覽也用這個）
@@ -2794,7 +2831,8 @@ class ChatBg extends StatelessWidget {
 }
 
 class _CornerPet extends StatelessWidget {
-  const _CornerPet();
+  final double size;
+  const _CornerPet({required this.size});
 
   String get _state {
     final asking = chat.msgs.isNotEmpty && chat.msgs.last.parts.any((p) => p.type == 'ask' && p.answer == null);
@@ -2805,33 +2843,26 @@ class _CornerPet extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final st = _state;
-        // 做完的開心動畫：時間到換回平常
-        if (st == 'happy') Future.delayed(const Duration(seconds: 8, milliseconds: 50), chat.notify);
-        final path = chat.petPaths[st] ?? chat.petPaths['idle'];
-        if (chat.petPaths[st] == null && chat.petAsked.add(st)) Bridge.send({'cmd': 'petClip', 'state': st});
-        if (path == null) return const SizedBox();
-        // 不能太大：最多佔視窗短邊的 25%
-        final size = math.min(chat.petSize, math.min(box.maxWidth, box.maxHeight) * .25);
-        final dpr = MediaQuery.devicePixelRatioOf(context);
-        final right = chat.petCorner.endsWith('r');
-        final bottom = chat.petCorner.startsWith('b');
-        // 下面的角落避開輸入框
-        final inputH = chat.opened || chat.picking ? 132.0 : 16.0;
-        return Stack(children: [
-          Positioned(
-            right: right ? 14 : null,
-            left: right ? null : 14,
-            bottom: bottom ? inputH : null,
-            top: bottom ? null : 14,
-            width: size,
-            height: size,
-            child: IgnorePointer(
-              child: Image.file(File(path),
-                  key: ValueKey(path), fit: BoxFit.contain, cacheWidth: (size * dpr).round(), gaplessPlayback: true),
-            ),
-          ),
-        ]);
-      });
+  Widget build(BuildContext context) {
+    final st = _state;
+    // 做完的開心動畫：時間到換回平常
+    if (st == 'happy') Future.delayed(const Duration(seconds: 8, milliseconds: 50), chat.notify);
+    final path = chat.petPaths[st] ?? chat.petPaths['idle'];
+    if (chat.petPaths[st] == null && chat.petAsked.add(st)) Bridge.send({'cmd': 'petClip', 'state': st});
+    if (path == null) return const SizedBox();
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final right = chat.petCorner.endsWith('r');
+    final bottom = chat.petCorner.startsWith('b');
+    return Positioned(
+      right: right ? 14 : null,
+      left: right ? null : 14,
+      bottom: bottom ? 14 : null,
+      top: bottom ? null : topPad + 10, // 上面的角落放在工具列下面
+      width: size,
+      height: size,
+      child: IgnorePointer(
+        child: Image.file(File(path), key: ValueKey(path), fit: BoxFit.contain, cacheWidth: (size * dpr).round(), gaplessPlayback: true),
+      ),
+    );
+  }
 }

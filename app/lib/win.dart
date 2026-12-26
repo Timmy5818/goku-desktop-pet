@@ -41,6 +41,18 @@ class Win {
   static Future<void> title() => _ch.invokeMethod('title', {'title': name});
   static Future<void> focus() => _ch.invokeMethod('focus');
 
+  /// 系統裝的字體（macOS 問系統；Windows 給常見的幾個）
+  static List<String>? _fonts;
+  static Future<List<String>> fonts() async {
+    if (_fonts != null) return _fonts!;
+    if (Platform.isMacOS) {
+      _fonts = List<String>.from(await _ch.invokeMethod('fonts') as List? ?? []);
+    } else {
+      _fonts = const ['Segoe UI', 'Microsoft JhengHei UI', 'Yu Gothic UI', 'Meiryo UI', 'Arial', 'Calibri', 'Consolas', 'Cascadia Code', 'Cascadia Mono', 'Courier New'];
+    }
+    return _fonts!;
+  }
+
   /// 上方選單列（macOS）：整份交給系統；點了的 id 送回 onMenu
   static Future<void> menu(List<Map<String, dynamic>> spec) => _ch.invokeMethod('menu', spec);
   static void onMenu(void Function(String id) f) => _ch.setMethodCallHandler((c) async {

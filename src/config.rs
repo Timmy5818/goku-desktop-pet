@@ -181,6 +181,13 @@ pub struct Config {
     pub chat_theme: String,
     /// 聊天文字大小（12～20）
     pub chat_font: u32,
+    /// 聊天的字體（空的＝系統字體）、程式碼字體（空的＝Menlo／Consolas）
+    pub chat_font_family: String,
+    pub chat_code_font: String,
+    /// 粗細（300～700）、行高（80～200%）、字距（-10～30，單位 0.1 點）
+    pub chat_font_weight: u32,
+    pub chat_line_height: u32,
+    pub chat_letter_spacing: i32,
     /// 聊天視窗的背景圖（設定資料夾裡 chat-bg/ 的副本，空的＝沒有）
     pub chat_bg: String,
     /// 背景不透明度（0～100）
@@ -327,6 +334,11 @@ impl Default for Config {
             speech_lang: String::new(),
             chat_theme: "system".into(),
             chat_font: 14,
+            chat_font_family: String::new(),
+            chat_code_font: String::new(),
+            chat_font_weight: 400,
+            chat_line_height: 100,
+            chat_letter_spacing: 0,
             chat_bg: String::new(),
             chat_bg_opacity: 35,
             chat_bg_fit: "cover".into(),
@@ -534,6 +546,14 @@ impl Config {
         self.opacity = self.opacity.clamp(20, 100);
         self.scale = self.scale.clamp(75, 200);
         self.chat_font = self.chat_font.clamp(12, 20);
+        for f in [&mut self.chat_font_family, &mut self.chat_code_font] {
+            if f.len() > 100 || f.chars().any(char::is_control) {
+                f.clear();
+            }
+        }
+        self.chat_font_weight = (self.chat_font_weight.clamp(300, 700) / 100) * 100;
+        self.chat_line_height = self.chat_line_height.clamp(80, 200);
+        self.chat_letter_spacing = self.chat_letter_spacing.clamp(-10, 30);
         // 背景圖只能是設定資料夾 chat-bg/ 裡的檔案
         let bg_dir = dir().join("chat-bg");
         if !self.chat_bg.is_empty() && !Path::new(&self.chat_bg).starts_with(&bg_dir) {

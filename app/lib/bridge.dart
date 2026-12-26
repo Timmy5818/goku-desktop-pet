@@ -9,6 +9,8 @@ typedef Handler = void Function(dynamic arg);
 
 class Bridge {
   static final _on = <String, Handler>{};
+  /// 開發用：KINTOUN_DEBUG=1 時把收到的呼叫印到 stderr
+  static final _debug = Platform.environment['KINTOUN_DEBUG'] != null;
   static final _pics = <String, Future<Uint8List?>>{};
   static final _wait = <int, Completer<Uint8List?>>{};
   static int _next = 0;
@@ -34,6 +36,7 @@ class Bridge {
       (line) {
         try {
           final m = jsonDecode(line);
+          if (_debug) stderr.writeln('<- ${m['call']} ${line.length > 160 ? line.substring(0, 160) : line}');
           _on[m['call']]?.call(m['arg']);
         } catch (e, st) {
           stderr.writeln('bridge: $e\n$st');

@@ -30,6 +30,11 @@ struct Settings {
     speech_lang: String,
     chat_theme: String,
     chat_font: u32,
+    chat_font_family: String,
+    chat_code_font: String,
+    chat_font_weight: u32,
+    chat_line_height: u32,
+    chat_letter_spacing: i32,
     /// 背景圖在 zip 裡的名字（`bg/檔名`）
     chat_bg: String,
     chat_bg_opacity: u32,
@@ -141,6 +146,11 @@ pub fn export(out: &Path, cfg: &Config, with_keys: bool) -> Result<String, Strin
             speech_lang: cfg.speech_lang.clone(),
             chat_theme: cfg.chat_theme.clone(),
             chat_font: cfg.chat_font,
+            chat_font_family: cfg.chat_font_family.clone(),
+            chat_code_font: cfg.chat_code_font.clone(),
+            chat_font_weight: cfg.chat_font_weight,
+            chat_line_height: cfg.chat_line_height,
+            chat_letter_spacing: cfg.chat_letter_spacing,
             chat_bg: bg,
             chat_bg_opacity: cfg.chat_bg_opacity,
             chat_bg_fit: cfg.chat_bg_fit.clone(),
@@ -267,6 +277,11 @@ pub fn import(p: &Path, cfg: &mut Config) -> Result<String, String> {
         cfg.speech_lang = s.speech_lang;
         cfg.chat_theme = s.chat_theme;
         cfg.chat_font = s.chat_font;
+        cfg.chat_font_family = s.chat_font_family;
+        cfg.chat_code_font = s.chat_code_font;
+        cfg.chat_font_weight = s.chat_font_weight;
+        cfg.chat_line_height = s.chat_line_height;
+        cfg.chat_letter_spacing = s.chat_letter_spacing;
         cfg.chat_bg_opacity = s.chat_bg_opacity;
         cfg.chat_bg_fit = s.chat_bg_fit;
         cfg.chat_bg_zoom = s.chat_bg_zoom;

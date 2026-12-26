@@ -12,12 +12,13 @@ import 'ui.dart';
 import 'win.dart';
 
 Widget page() => switch (shell.tab) {
-      'home' => const HomePage(),
-      'c_general' => const ChatGeneralPage(),
-      'c_sources' => const ChatSourcesPage(),
-      'c_model' => const ChatModelPage(),
-      'c_look' => const ChatLookPage(),
-      'c_keys' => const ChatKeysPage(),
+      'home' => HomePage(), // 不要 const：設定改了要重畫
+      'c_general' => ChatGeneralPage(), // 不要 const：設定改了要重畫
+      'c_sources' => ChatSourcesPage(), // 不要 const：設定改了要重畫
+      'c_model' => ChatModelPage(), // 不要 const：設定改了要重畫
+      'c_look' => ChatLookPage(), // 不要 const：設定改了要重畫
+      'c_keys' => ChatKeysPage(), // 不要 const：設定改了要重畫
+      'c_pet' => ChatPetPage(), // 不要 const：設定改了要重畫
       'ai' => AiPage(),
       'who' => WhoPage(),
       'look' => LookPage(),

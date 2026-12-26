@@ -53,6 +53,8 @@ class MainFlutterWindow: NSWindow {
         self.title = a["title"] as? String ?? ""
       case "focus":
         self.front()
+      case "fonts":
+        return result(NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") })
       case "menu":
         AppMenu.shared.send = { id in ch.invokeMethod("menu", arguments: id) }
         AppMenu.shared.build(call.arguments as? [[String: Any]] ?? [])

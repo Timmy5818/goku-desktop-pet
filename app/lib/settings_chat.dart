@@ -12,6 +12,7 @@ import 'i18n.dart';
 import 'model.dart';
 import 'shell.dart';
 import 'ui.dart';
+import 'win.dart';
 
 // ignore_for_file: non_constant_identifier_names
 Map<String, dynamic> get C => model.c;
@@ -106,15 +107,6 @@ Widget needInstall(String what) => Container(
         Expanded(child: t(tr('沒有安裝「$what」。要用的話，重新執行安裝程式並勾選「$what」。'), style: body)),
       ]),
     );
-
-/// 沒裝桌面寵物時：整塊反白、點不到，上面放提示
-Widget petOnly(List<Widget> rows) => hasPet
-    ? Card2(rows)
-    : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        needInstall('桌面寵物'),
-        const SizedBox(height: 8),
-        IgnorePointer(child: Opacity(opacity: .45, child: Card2(rows))),
-      ]);
 
 /// 拉條一列：名稱、拉條、數值、還原
 Widget slideRow(String name, String key, double min, double max, num def, {double step = 1, String unit = ''}) {
@@ -433,36 +425,105 @@ class ChatLookPage extends StatelessWidget {
           SizedBox(width: 40, child: Text('${font.round()}', textAlign: TextAlign.right, style: body)),
           Btn('還原', font == 14 ? null : () => _set('chat_font', 14)),
         ]),
+        FutureBuilder(
+          future: Win.fonts(),
+          builder: (context, snap) {
+            final list = snap.data ?? const <String>[];
+            return Column(children: [
+              R([
+                gt('字體'),
+                Pick([('', tr('系統字體'), true), for (final f in list) (f, f, true)], '${C['chat_font_family'] ?? ''}',
+                    (v) => _set('chat_font_family', v), width: 240),
+              ]),
+              R([
+                gt('程式碼字體'),
+                Pick([('', tr('預設（Menlo／Consolas）'), true), for (final f in list) (f, f, true)], '${C['chat_code_font'] ?? ''}',
+                    (v) => _set('chat_code_font', v), width: 240),
+              ]),
+            ]);
+          },
+        ),
+        R([
+          gt('粗細'),
+          Seg(const ['細', '標準', '中等', '半粗', '粗'], [300, 400, 500, 600, 700].indexOf((C['chat_font_weight'] as num? ?? 400).toInt()).clamp(0, 4),
+              (i) => _set('chat_font_weight', [300, 400, 500, 600, 700][i])),
+        ]),
+        slideRow('行高', 'chat_line_height', 80, 200, 100, step: 5, unit: '%'),
+        slideRow('字距', 'chat_letter_spacing', -10, 30, 0),
       ]),
+      ChatMock(),
       h2('背景圖'),
-      const _BgCard(),
-      h2('桌面寵物'),
-      petOnly([
-        R([
-          gt('在聊天視窗角落顯示', '人物會跟著 AI 的狀態動：工作中、等你回答、做完了。'),
-          Sw(C['chat_pet'] == true, (v) => _set('chat_pet', v)),
-        ]),
-        R([
-          gt('哪個角落'),
-          Seg(const ['右下', '左下', '右上', '左上'], ['br', 'bl', 'tr', 'tl'].indexOf('${C['chat_pet_corner'] ?? 'br'}').clamp(0, 3),
-              (i) => _set('chat_pet_corner', ['br', 'bl', 'tr', 'tl'][i])),
-        ]),
-        slideRow('大小', 'chat_pet_size', 48, 160, 96, step: 4, unit: ' pt'),
-        dimRow('最多佔聊天視窗短邊的四分之一，下面的角落會避開輸入框。'),
-      ]),
-      h2('點人物打開的小聊天視窗'),
-      petOnly([
-        slideRow('寬', 'chat_mini_w', 360, 900, 460, step: 10, unit: ' pt'),
-        slideRow('高', 'chat_mini_h', 400, 1000, 620, step: 10, unit: ' pt'),
-        dimRow('在「桌面寵物 → 一般」打開「點人物打開聊天」後，點人物出現的視窗大小。下次打開時套用。'),
-      ]),
+      _BgCard(),
     ]);
   }
+}
+
+// ───────────────────────── 聊天：聊天寵物（要裝桌面寵物） ─────────────────────────
+
+class ChatPetPage extends StatelessWidget {
+  const ChatPetPage({super.key});
+
+  List<Widget> _rows() => [
+        ChatMock(pet: true),
+        Card2([
+          R([
+            gt('在聊天視窗角落顯示', '人物會跟著 AI 的狀態動：工作中、等你回答、做完了。'),
+            Sw(C['chat_pet'] == true, (v) => _set('chat_pet', v)),
+          ]),
+          R([
+            gt('哪個角落'),
+            Seg(const ['右下', '左下', '右上', '左上'], ['br', 'bl', 'tr', 'tl'].indexOf('${C['chat_pet_corner'] ?? 'br'}').clamp(0, 3),
+                (i) => _set('chat_pet_corner', ['br', 'bl', 'tr', 'tl'][i])),
+          ]),
+          slideRow('大小', 'chat_pet_size', 48, 160, 96, step: 4, unit: ' pt'),
+          dimRow('最多佔聊天視窗短邊的四分之一。人物會留在自己的位置，不會擋到對話和輸入框；新對話和剛打開的畫面不顯示。'),
+        ]),
+        h2('點人物打開的小聊天視窗'),
+        Card2([
+          slideRow('寬', 'chat_mini_w', 360, 900, 460, step: 10, unit: ' pt'),
+          slideRow('高', 'chat_mini_h', 400, 1000, 620, step: 10, unit: ' pt'),
+          dimRow('在「桌面寵物 → 一般」打開「點人物打開聊天」後，點人物出現的視窗大小。下次打開時套用。'),
+        ]),
+      ];
+
+  // 沒裝桌面寵物：上面放提示，下面整塊反白、點不到
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!hasPet) ...[needInstall('桌面寵物'), const SizedBox(height: 10)],
+        IgnorePointer(
+          ignoring: !hasPet,
+          child: Opacity(opacity: hasPet ? 1 : .4, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _rows())),
+        ),
+      ]);
 }
 
 /// 背景圖：預覽（拖動調位置）、選圖、透明度、怎麼放、放大、模糊
 class _BgCard extends StatelessWidget {
   const _BgCard();
+
+  /// 預覽上的範例對話（跟聊天視窗一樣的顏色和字體）
+  Widget _sample(double k) {
+    final dark = switch ('${C['chat_theme'] ?? 'system'}') { 'dark' => true, 'light' => false, _ => p.dark };
+    final ink = dark ? Colors.white : const Color(0xff1d1d1f);
+    final fam = '${C['chat_font_family'] ?? ''}';
+    final st = TextStyle(fontSize: 14 * k * ((C['chat_font'] as num? ?? 14) / 14), color: ink, height: 1.5, fontFamily: fam.isEmpty ? null : fam, fontFamilyFallback: fonts);
+    return Padding(
+      padding: EdgeInsets.all(26 * k),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: Container(
+            padding: EdgeInsets.symmetric(horizontal: 14 * k, vertical: 8 * k),
+            decoration: BoxDecoration(color: dark ? const Color(0xff3a3a3c) : const Color(0xffefeff1), borderRadius: BorderRadius.circular(16 * k)),
+            child: Text(tr('幫我整理今天的待辦'), style: st),
+          ),
+        ),
+        SizedBox(height: 12 * k),
+        Text(tr('好的！今天有三件事：'), style: st),
+        Text(tr('1. 回覆客戶的信　2. 修好登入的錯誤　3. 準備明天的會議'), style: st),
+      ]),
+    );
+  }
 
   static const _fits = ['cover', 'contain', 'fill', 'center', 'tile'];
 
@@ -500,7 +561,8 @@ class _BgCard extends StatelessWidget {
                   border: Border.all(color: p.edge),
                 ),
                 child: has
-                    ? ChatBg(
+                    ? Stack(fit: StackFit.expand, children: [
+                        ChatBg(
                         path: path,
                         opacity: n('chat_bg_opacity', 35) / 100,
                         fit: fit,
@@ -508,7 +570,10 @@ class _BgCard extends StatelessWidget {
                         x: n('chat_bg_x', 0) / 100,
                         y: n('chat_bg_y', 0) / 100,
                         blur: n('chat_bg_blur', 0) * w / 900, // 預覽比較小，模糊跟著縮
-                      )
+                      ),
+                        // 示意：文字蓋在背景上看起來的樣子
+                        IgnorePointer(child: _sample(w / 900)),
+                      ])
                     : Center(child: t('還沒有背景圖', style: dimS)),
               ),
             ),
@@ -592,5 +657,117 @@ class ChatKeysPage extends StatelessWidget {
         ]),
       ]),
     ]);
+  }
+}
+
+
+// ───────────────────────── 聊天視窗的示意圖 ─────────────────────────
+
+/// 縮小的聊天視窗：背景圖、範例對話（用設定的字體）、輸入框；pet＝角落放人物（跟聊天視窗一樣不擋東西）
+class ChatMock extends StatelessWidget {
+  final bool pet;
+  const ChatMock({super.key, this.pet = false});
+
+  @override
+  Widget build(BuildContext context) {
+    double n(String k, num d) => (C[k] as num? ?? d).toDouble();
+    final dark = switch ('${C['chat_theme'] ?? 'system'}') { 'dark' => true, 'light' => false, _ => p.dark };
+    final ink = dark ? Colors.white : const Color(0xff1d1d1f);
+    final bgPath = '${C['chat_bg'] ?? ''}';
+    final hasBg = bgPath.isNotEmpty && File(bgPath).existsSync();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: LayoutBuilder(builder: (context, box) {
+        // 照 900×560 的聊天視窗縮小
+        final w = math.min(box.maxWidth, 560.0), h = w * 560 / 900, k = w / 900;
+        final fam = '${C['chat_font_family'] ?? ''}';
+        final wt = FontWeight.values[((n('chat_font_weight', 400) ~/ 100) - 1).clamp(0, 8)];
+        TextStyle st(double size, {Color? c}) => TextStyle(
+              fontSize: size * k * n('chat_font', 14) / 14,
+              color: c ?? ink,
+              fontWeight: wt,
+              height: 1.5 * n('chat_line_height', 100) / 100,
+              letterSpacing: n('chat_letter_spacing', 0) / 10 * k,
+              fontFamily: fam.isEmpty ? null : fam,
+              fontFamilyFallback: fonts,
+            );
+        final petSize = math.min(n('chat_pet_size', 96), 560 * .25) * k;
+        final corner = '${C['chat_pet_corner'] ?? 'br'}';
+        final right = corner.endsWith('r'), bottom = corner.startsWith('b');
+        final pad = pet ? petSize + 28 * k : 0.0;
+        final who = model.state('idle')?['character'] ?? 'goku';
+        return Center(
+          child: Container(
+            width: w,
+            height: h,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: dark ? const Color(0xff1e1e1e) : Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.edge),
+              boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 12, offset: Offset(0, 4))],
+            ),
+            child: Stack(children: [
+              if (hasBg)
+                Positioned.fill(
+                  child: ChatBg(
+                    path: bgPath,
+                    opacity: n('chat_bg_opacity', 35) / 100,
+                    fit: '${C['chat_bg_fit'] ?? 'cover'}',
+                    zoom: n('chat_bg_zoom', 100) / 100,
+                    x: n('chat_bg_x', 0) / 100,
+                    y: n('chat_bg_y', 0) / 100,
+                    blur: n('chat_bg_blur', 0) * k,
+                  ),
+                ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(28 * k + (right ? 0 : pad), 26 * k, 28 * k + (right ? pad : 0), 18 * k),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 14 * k, vertical: 8 * k),
+                      decoration: BoxDecoration(color: dark ? const Color(0xff3a3a3c) : const Color(0xffefeff1), borderRadius: BorderRadius.circular(16 * k)),
+                      child: Text(tr('幫我整理今天的待辦'), style: st(14)),
+                    ),
+                  ),
+                  SizedBox(height: 14 * k),
+                  Text(tr('好的！今天有三件事：'), style: st(14)),
+                  Text(tr('1. 回覆客戶的信　2. 修好登入的錯誤　3. 準備明天的會議'), style: st(14)),
+                  SizedBox(height: 8 * k),
+                  Container(
+                    padding: EdgeInsets.all(10 * k),
+                    decoration: BoxDecoration(color: dark ? const Color(0xff2c2c2e) : const Color(0xfff5f5f7), borderRadius: BorderRadius.circular(8 * k)),
+                    child: Text('git commit -m "fix login"', style: st(12).copyWith(fontFamily: '${C['chat_code_font'] ?? ''}'.isEmpty ? (Platform.isWindows ? 'Consolas' : 'Menlo') : '${C['chat_code_font']}')),
+                  ),
+                  const Spacer(),
+                  Container(
+                    height: 34 * k,
+                    padding: EdgeInsets.symmetric(horizontal: 14 * k),
+                    alignment: Alignment.centerLeft,
+                    decoration: BoxDecoration(
+                      color: dark ? const Color(0x22ffffff) : const Color(0xccffffff),
+                      borderRadius: BorderRadius.circular(17 * k),
+                      border: Border.all(color: dark ? const Color(0x33ffffff) : const Color(0x22000000)),
+                    ),
+                    child: Text(tr('傳訊息給 Claude Code…'), style: st(13, c: ink.withValues(alpha: .4))),
+                  ),
+                ]),
+              ),
+              if (pet)
+                Positioned(
+                  right: right ? 14 * k : null,
+                  left: right ? null : 14 * k,
+                  bottom: bottom ? 14 * k : null,
+                  top: bottom ? null : 14 * k,
+                  width: petSize,
+                  height: petSize,
+                  child: Pic(clip('$who', 'idle'), width: petSize, height: petSize),
+                ),
+            ]),
+          ),
+        );
+      }),
+    );
   }
 }
