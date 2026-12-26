@@ -2,9 +2,11 @@
 // 外觀、送出鍵、快捷鍵這些存在主設定檔（跟桌面寵物共用，存檔時由桌面寵物那隻檢查）；
 // AI 來源和預設模型存在 chat.json，由設定視窗的管家直接讀寫，聊天視窗會自己發現並更新。
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'bridge.dart';
+import 'chat.dart' show ChatBg;
 import 'glass.dart';
 import 'i18n.dart';
 import 'model.dart';
@@ -54,22 +56,26 @@ void _set(String k, dynamic v) {
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
-  Widget _card(String icon, String title, String desc, String area) => Expanded(
-        child: GlassTap(
-          dark: p.dark,
-          radius: 22,
-          height: 190,
-          outline: p.edge,
-          shadow: true,
-          onTap: (_) => shell.goArea(area),
-          padding: const EdgeInsets.all(22),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            ico(icon, 40, p.blue, width: 1.5),
-            const Spacer(),
-            t(title, style: body.copyWith(fontSize: 18, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
-            t(desc, style: dimS),
-          ]),
+  Widget _card(String icon, String title, String desc, String area, bool installed) => Expanded(
+        child: Opacity(
+          // 沒裝的反白，點了顯示要安裝
+          opacity: installed ? 1 : .45,
+          child: GlassTap(
+            dark: p.dark,
+            radius: 22,
+            height: 190,
+            outline: p.edge,
+            shadow: installed,
+            onTap: (_) => shell.goArea(area),
+            padding: const EdgeInsets.all(22),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              ico(icon, 40, installed ? p.blue : p.dim, width: 1.5),
+              const Spacer(),
+              t(title, style: body.copyWith(fontSize: 18, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              t(installed ? desc : '沒有安裝', style: dimS),
+            ]),
+          ),
         ),
       );
 
@@ -79,11 +85,51 @@ class HomePage extends StatelessWidget {
         Center(child: t('要設定哪一個？', style: body.copyWith(fontSize: 22, fontWeight: FontWeight.w700))),
         const SizedBox(height: 26),
         Row(children: [
-          if (hasChat) _card('chat', '聊天', 'AI 來源、預設模型與權限、外觀與玻璃、快捷鍵與語音', 'chat'),
-          if (hasChat && hasPet) const SizedBox(width: 16),
-          if (hasPet) _card('pet', '桌面寵物', '人物與狀態、外觀與位置、AI 連動、台詞', 'pet'),
+          _card('chat', '聊天', 'AI 來源、預設模型與權限、外觀與玻璃、快捷鍵與語音', 'chat', hasChat),
+          const SizedBox(width: 16),
+          _card('pet', '桌面寵物', '人物與狀態、外觀與位置、AI 連動、台詞', 'pet', hasPet),
         ]),
+        if (shell.missing.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          needInstall(shell.missing == 'pet' ? '桌面寵物' : '聊天'),
+        ],
       ]);
+}
+
+/// 「要安裝○○才能用」的提示
+Widget needInstall(String what) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.edge)),
+      child: Row(children: [
+        ico('about', 17, p.blue),
+        const SizedBox(width: 10),
+        Expanded(child: t(tr('沒有安裝「$what」。要用的話，重新執行安裝程式並勾選「$what」。'), style: body)),
+      ]),
+    );
+
+/// 沒裝桌面寵物時：整塊反白、點不到，上面放提示
+Widget petOnly(List<Widget> rows) => hasPet
+    ? Card2(rows)
+    : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        needInstall('桌面寵物'),
+        const SizedBox(height: 8),
+        IgnorePointer(child: Opacity(opacity: .45, child: Card2(rows))),
+      ]);
+
+/// 拉條一列：名稱、拉條、數值、還原
+Widget slideRow(String name, String key, double min, double max, num def, {double step = 1, String unit = ''}) {
+  final v = (C[key] as num? ?? def).toDouble();
+  return R([
+    SizedBox(width: 90, child: t(name, style: boldS)),
+    Expanded(
+      child: Slide(value: v, min: min, max: max, step: step, onChanged: (x) {
+        C[key] = x.round();
+        model.changed();
+      }, onEnd: (x) => _set(key, x.round())),
+    ),
+    SizedBox(width: 54, child: Text('${v.round()}$unit', textAlign: TextAlign.right, style: body)),
+    Btn('還原', v == def ? null : () => _set(key, def)),
+  ]);
 }
 
 // ───────────────────────── 聊天：一般 ─────────────────────────
@@ -388,6 +434,115 @@ class ChatLookPage extends StatelessWidget {
           Btn('還原', font == 14 ? null : () => _set('chat_font', 14)),
         ]),
       ]),
+      h2('背景圖'),
+      const _BgCard(),
+      h2('桌面寵物'),
+      petOnly([
+        R([
+          gt('在聊天視窗角落顯示', '人物會跟著 AI 的狀態動：工作中、等你回答、做完了。'),
+          Sw(C['chat_pet'] == true, (v) => _set('chat_pet', v)),
+        ]),
+        R([
+          gt('哪個角落'),
+          Seg(const ['右下', '左下', '右上', '左上'], ['br', 'bl', 'tr', 'tl'].indexOf('${C['chat_pet_corner'] ?? 'br'}').clamp(0, 3),
+              (i) => _set('chat_pet_corner', ['br', 'bl', 'tr', 'tl'][i])),
+        ]),
+        slideRow('大小', 'chat_pet_size', 48, 160, 96, step: 4, unit: ' pt'),
+        dimRow('最多佔聊天視窗短邊的四分之一，下面的角落會避開輸入框。'),
+      ]),
+      h2('點人物打開的小聊天視窗'),
+      petOnly([
+        slideRow('寬', 'chat_mini_w', 360, 900, 460, step: 10, unit: ' pt'),
+        slideRow('高', 'chat_mini_h', 400, 1000, 620, step: 10, unit: ' pt'),
+        dimRow('在「桌面寵物 → 一般」打開「點人物打開聊天」後，點人物出現的視窗大小。下次打開時套用。'),
+      ]),
+    ]);
+  }
+}
+
+/// 背景圖：預覽（拖動調位置）、選圖、透明度、怎麼放、放大、模糊
+class _BgCard extends StatelessWidget {
+  const _BgCard();
+
+  static const _fits = ['cover', 'contain', 'fill', 'center', 'tile'];
+
+  @override
+  Widget build(BuildContext context) {
+    final path = '${C['chat_bg'] ?? ''}';
+    final has = path.isNotEmpty && File(path).existsSync();
+    double n(String k, num d) => (C[k] as num? ?? d).toDouble();
+    final fit = '${C['chat_bg_fit'] ?? 'cover'}';
+    return Card2([
+      Padding(
+        padding: const EdgeInsets.all(12),
+        child: LayoutBuilder(builder: (context, box) {
+          // 預覽：跟聊天視窗差不多的比例，不要太高
+          final h = math.min(box.maxWidth * 10 / 16, 230.0), w = h * 16 / 10;
+          return Center(child: GestureDetector(
+            // 在預覽上拖動：移動背景的位置（等於裁切哪一塊）
+            onPanUpdate: has
+                ? (d) {
+                    C['chat_bg_x'] = (n('chat_bg_x', 0) - d.delta.dx / w * 200).clamp(-100, 100).round();
+                    C['chat_bg_y'] = (n('chat_bg_y', 0) - d.delta.dy / h * 200).clamp(-100, 100).round();
+                    model.changed();
+                  }
+                : null,
+            onPanEnd: has ? (_) => model.save() : null,
+            child: MouseRegion(
+              cursor: has ? SystemMouseCursors.move : MouseCursor.defer,
+              child: Container(
+                width: w,
+                height: h,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: p.dark ? const Color(0xff1e1e1f) : Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.edge),
+                ),
+                child: has
+                    ? ChatBg(
+                        path: path,
+                        opacity: n('chat_bg_opacity', 35) / 100,
+                        fit: fit,
+                        zoom: n('chat_bg_zoom', 100) / 100,
+                        x: n('chat_bg_x', 0) / 100,
+                        y: n('chat_bg_y', 0) / 100,
+                        blur: n('chat_bg_blur', 0) * w / 900, // 預覽比較小，模糊跟著縮
+                      )
+                    : Center(child: t('還沒有背景圖', style: dimS)),
+              ),
+            ),
+          ));
+        }),
+      ),
+      R([
+        gt('圖片', has ? '在上面的預覽拖動可以調整位置。' : 'PNG、JPG、GIF、WebP，最多 30 MB。'),
+        Btn('選擇圖片…', () async {
+          final f = await openFile(acceptedTypeGroups: [XTypeGroup(label: tr('圖片'), extensions: const ['png', 'jpg', 'jpeg', 'gif', 'webp'])]);
+          if (f != null) Bridge.send({'cmd': 'chat_bg', 'path': f.path});
+        }),
+        if (has) Btn('拿掉', () => Bridge.send({'cmd': 'chat_bg', 'path': null}), kind: BtnKind.bad),
+      ]),
+      if (has) ...[
+        slideRow('不透明度', 'chat_bg_opacity', 0, 100, 35, unit: '%'),
+        R([
+          gt('怎麼放'),
+          Seg(const ['填滿裁切', '完整顯示', '拉伸', '原尺寸', '並排'], _fits.indexOf(fit).clamp(0, 4), (i) => _set('chat_bg_fit', _fits[i])),
+        ]),
+        if (fit != 'fill') slideRow('放大', 'chat_bg_zoom', 100, 400, 100, step: 5, unit: '%'),
+        slideRow('模糊', 'chat_bg_blur', 0, 30, 0),
+        R([
+          gt('位置', '水平 ${n('chat_bg_x', 0).round()}、垂直 ${n('chat_bg_y', 0).round()}（0 是正中間）'),
+          Btn('置中', n('chat_bg_x', 0) == 0 && n('chat_bg_y', 0) == 0
+              ? null
+              : () {
+                  C['chat_bg_x'] = 0;
+                  _set('chat_bg_y', 0);
+                }),
+        ]),
+      ],
+      if (chatPrefs.error != null && chatPrefs.error!.contains('圖片'))
+        Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: t(chatPrefs.error!, style: body.copyWith(color: p.bad))),
     ]);
   }
 }

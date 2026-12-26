@@ -37,7 +37,7 @@ Future<void> main() async {
     model.status(a['status']);
     model.ready = true;
     shell.begin(a['start'] ?? '');
-    shell.goArea('${a['area'] ?? ''}');
+    shell.goArea('${a['area'] ?? ''}', first: true);
     Win.setup();
     if (Platform.isMacOS) {
       Win.onMenu(settingsMenuAction);
@@ -57,7 +57,7 @@ Future<void> main() async {
   Bridge.on('onBusy', (b) => shell.onBusy(b == true));
   Bridge.on('onUpdate', (r) => shell.onUpdate(r));
   Bridge.on('focus', (_) => Win.focus());
-  Bridge.on('area', (a) => shell.goArea('$a'));
+  Bridge.on('area', (a) => shell.goArea('$a', first: true));
   Bridge.on('chatPrefs', (a) => chatPrefs.take(a));
   Bridge.start();
   Bridge.send({'cmd': 'ready'});

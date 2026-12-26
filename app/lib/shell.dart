@@ -48,10 +48,17 @@ class ShellState {
   }
 
   /// 進入某一區（從首頁的卡片、聊天視窗的「設定…」、悟空選單）
-  void goArea(String a) {
-    if (!hasChat) a = 'pet';
-    if (!hasPet) a = 'chat';
-    if (a == 'pet' && !hasPet || a == 'chat' && !hasChat) a = '';
+  /// 首頁點了沒裝的那一塊：反白並提示要安裝
+  String missing = '';
+
+  /// a = '' 首頁、'chat'、'pet'；first＝剛打開設定（只裝一種時直接進去）
+  void goArea(String a, {bool first = false}) {
+    if (first && a.isEmpty) a = !hasChat ? 'pet' : !hasPet ? 'chat' : '';
+    missing = '';
+    if (a == 'pet' && !hasPet || a == 'chat' && !hasChat) {
+      missing = a;
+      a = '';
+    }
     area = a;
     tab = a == 'chat' ? 'c_general' : a == 'pet' ? 'misc' : 'home';
     sure = ask = '';
@@ -195,7 +202,7 @@ class Side extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(10, isMac ? 52 : 14, 10, 12),
           child: Column(children: [
             // 兩種都有裝時，可以回首頁換另一區
-            if (shell.area.isNotEmpty && hasChat && hasPet)
+            if (shell.area.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: HoverBox(
@@ -609,10 +616,10 @@ void settingsMenu() {
     {
       'title': tr('前往'),
       'items': [
-        if (hasChat && hasPet) mi('area:', '所有設定', key: '['),
-        if (hasChat && hasPet) mi('area:chat', '聊天', on: shell.area == 'chat'),
-        if (hasChat && hasPet) mi('area:pet', '桌面寵物', on: shell.area == 'pet'),
-        if (hasChat && hasPet && shell.area.isNotEmpty) sepItem,
+        mi('area:', '所有設定', key: '['),
+        mi('area:chat', '聊天', on: shell.area == 'chat', enabled: hasChat),
+        mi('area:pet', '桌面寵物', on: shell.area == 'pet', enabled: hasPet),
+        if (shell.area.isNotEmpty) sepItem,
         if (shell.area.isNotEmpty)
           for (final (i, (k, n, _)) in nav.indexed) mi('tab:$k', n, key: i < 9 ? '${i + 1}' : '', on: shell.tab == k),
       ],

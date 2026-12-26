@@ -30,6 +30,19 @@ struct Settings {
     speech_lang: String,
     chat_theme: String,
     chat_font: u32,
+    /// 背景圖在 zip 裡的名字（`bg/檔名`）
+    chat_bg: String,
+    chat_bg_opacity: u32,
+    chat_bg_fit: String,
+    chat_bg_zoom: u32,
+    chat_bg_x: i32,
+    chat_bg_y: i32,
+    chat_bg_blur: u32,
+    chat_pet: bool,
+    chat_pet_corner: String,
+    chat_pet_size: u32,
+    chat_mini_w: u32,
+    chat_mini_h: u32,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -107,6 +120,14 @@ pub fn export(out: &Path, cfg: &Config, with_keys: bool) -> Result<String, Strin
         }
     }
 
+    // 背景圖
+    let mut bg = String::new();
+    if let (Some(n), Ok(b)) = (safe_name(&cfg.chat_bg), fs::read(&cfg.chat_bg)) {
+        z.start_file(format!("bg/{n}"), opt).map_err(zerr)?;
+        z.write_all(&b).map_err(io)?;
+        bg = format!("bg/{n}");
+    }
+
     let m = Manifest {
         format: FORMAT.into(),
         app: env!("CARGO_PKG_VERSION").into(),
@@ -120,6 +141,18 @@ pub fn export(out: &Path, cfg: &Config, with_keys: bool) -> Result<String, Strin
             speech_lang: cfg.speech_lang.clone(),
             chat_theme: cfg.chat_theme.clone(),
             chat_font: cfg.chat_font,
+            chat_bg: bg,
+            chat_bg_opacity: cfg.chat_bg_opacity,
+            chat_bg_fit: cfg.chat_bg_fit.clone(),
+            chat_bg_zoom: cfg.chat_bg_zoom,
+            chat_bg_x: cfg.chat_bg_x,
+            chat_bg_y: cfg.chat_bg_y,
+            chat_bg_blur: cfg.chat_bg_blur,
+            chat_pet: cfg.chat_pet,
+            chat_pet_corner: cfg.chat_pet_corner.clone(),
+            chat_pet_size: cfg.chat_pet_size,
+            chat_mini_w: cfg.chat_mini_w,
+            chat_mini_h: cfg.chat_mini_h,
         },
         keys,
     };
@@ -152,11 +185,17 @@ pub fn import(p: &Path, cfg: &mut Config) -> Result<String, String> {
     let mut manifest: Option<Manifest> = None;
     let mut icons: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut chats: Vec<(String, String, Vec<u8>)> = Vec::new();
+    let mut bg_file: Option<(String, Vec<u8>)> = None;
     for i in 0..z.len() {
         let (name, b) = read_entry(&mut z, i)?;
         let parts: Vec<&str> = name.split('/').collect();
         match parts.as_slice() {
             ["chat-backup.json"] => manifest = Some(serde_json::from_slice(&b).map_err(|_| NOT.to_owned())?),
+            ["bg", n] => {
+                if let Some(n) = safe_name(n) {
+                    bg_file = Some((n, b));
+                }
+            }
             ["icons", n] => {
                 if let Some(n) = safe_name(n) {
                     icons.insert(n, b);
@@ -228,6 +267,26 @@ pub fn import(p: &Path, cfg: &mut Config) -> Result<String, String> {
         cfg.speech_lang = s.speech_lang;
         cfg.chat_theme = s.chat_theme;
         cfg.chat_font = s.chat_font;
+        cfg.chat_bg_opacity = s.chat_bg_opacity;
+        cfg.chat_bg_fit = s.chat_bg_fit;
+        cfg.chat_bg_zoom = s.chat_bg_zoom;
+        cfg.chat_bg_x = s.chat_bg_x;
+        cfg.chat_bg_y = s.chat_bg_y;
+        cfg.chat_bg_blur = s.chat_bg_blur;
+        cfg.chat_pet = s.chat_pet;
+        cfg.chat_pet_corner = s.chat_pet_corner;
+        cfg.chat_pet_size = s.chat_pet_size;
+        cfg.chat_mini_w = s.chat_mini_w;
+        cfg.chat_mini_h = s.chat_mini_h;
+        cfg.chat_bg = match bg_file.filter(|(n, _)| s.chat_bg == format!("bg/{n}")) {
+            Some((n, b)) => {
+                let d = config::dir().join("chat-bg");
+                fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+                fs::write(d.join(&n), b).map_err(|e| e.to_string())?;
+                d.join(n).to_string_lossy().into_owned()
+            }
+            None => String::new(),
+        };
     }
     Ok(format!(
         "已匯入：{} 個自己加的來源、{} 段對話{}",

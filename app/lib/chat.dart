@@ -83,7 +83,10 @@ Future<dynamic> _call(String m, [dynamic a]) async {
       chat.toast.value = tr('按 Win + H 開始語音輸入');
       return null;
     case 'compact':
-      return const MethodChannel('goku/win').invokeMethod('fit', {'w': 460.0, 'h': 620.0, 'minW': 400.0, 'minH': 420.0, 'zoom': 1.0});
+      if (a == false) return null;
+      final m = a is Map ? a : const {'w': 460, 'h': 620};
+      return const MethodChannel('goku/win')
+          .invokeMethod('fit', {'w': (m['w'] as num).toDouble(), 'h': (m['h'] as num).toDouble(), 'minW': 360.0, 'minH': 400.0, 'zoom': 1.0});
   }
   return null;
 }
@@ -228,6 +231,16 @@ class ChatModel extends ChangeNotifier {
   String search = '';
   bool claude = true;
   bool busy = false;
+  /// 背景圖與角落的桌面寵物（設定視窗改的）
+  String? bg;
+  double bgOpacity = .35, bgZoom = 1, bgX = 0, bgY = 0, bgBlur = 0;
+  String bgFit = 'cover';
+  bool pet = false;
+  String petCorner = 'br';
+  double petSize = 96;
+  final petPaths = <String, String>{};
+  final petAsked = <String>{};
+  DateTime? doneAt;
   bool opened = false;
   /// 已經載入的第一則在整段對話裡的位置；0 = 全部載入了
   int start = 0;
@@ -273,6 +286,8 @@ class ChatModel extends ChangeNotifier {
   final files = <String>[];
   /// 下面輸入框要填的字（編輯舊訊息時用）
   final draft = ValueNotifier<String?>(null);
+  /// 要把游標放到輸入框（打開對話、開新對話時）；不用 autofocus，免得畫面重建時搶走搜尋框的焦點
+  final wantFocus = ValueNotifier<int>(0);
   final toast = ValueNotifier<String?>(null);
 
   void notify() {
@@ -490,6 +505,7 @@ void startChat() {
         if (a != chat.id) Bridge.send({'cmd': 'open', 'id': a});
       case 'new':
         chat.picking = true;
+        chat.wantFocus.value++;
         Bridge.send({'cmd': 'new', 'source': a});
       case 'refresh':
         Bridge.send({'cmd': 'refresh'});
@@ -560,6 +576,7 @@ void startChat() {
     _pushSidebar();
   });
   Bridge.on('history', (a) {
+    final switched = a['id'] != chat.id || !chat.opened;
     chat.opened = true;
     chat.busy = false;
     chat.loadingOlder = false;
@@ -585,6 +602,7 @@ void startChat() {
     _stopTicker();
     _readBranch();
     if (chat.find.isNotEmpty) _call('clearFind');
+    if (switched) chat.wantFocus.value++;
     chat.find = '';
     chat.found = [];
     if (chat.gitOpen) {
@@ -618,10 +636,11 @@ void startChat() {
   // 點人物打開：小視窗、收起側欄，出現在滑鼠旁邊
   Bridge.on('compact', (on) {
     if (!nativeUi) {
-      chat.sideHidden = on == true;
+      chat.sideHidden = on != false;
       chat.notify();
     }
-    if (nativeUi || Platform.isWindows) _call('compact', on == true);
+    // 小視窗的大小在設定裡（{w, h}）
+    if (nativeUi || Platform.isWindows) _call('compact', on is Map ? on : (on == true ? {'w': 460, 'h': 620} : false));
   });
   Bridge.on('git', (a) {
     chat.gitBusy = false;
@@ -657,6 +676,25 @@ void startChat() {
     if (nativeUi) chatMenu();
     if (nativeUi) _call('appearance', chat.theme); // 系統的側欄和工具列也跟著換深淺
     if (nativeUi) _call('font', chat.font); // 系統的側欄和標題也跟著放大縮小
+    chat.bg = a['bg'] as String?;
+    chat.bgOpacity = (a['bgOpacity'] as num? ?? 35) / 100;
+    chat.bgFit = '${a['bgFit'] ?? 'cover'}';
+    chat.bgZoom = (a['bgZoom'] as num? ?? 100) / 100;
+    chat.bgX = (a['bgX'] as num? ?? 0) / 100;
+    chat.bgY = (a['bgY'] as num? ?? 0) / 100;
+    chat.bgBlur = (a['bgBlur'] as num? ?? 0).toDouble();
+    final petWas = chat.pet;
+    chat.pet = a['pet'] == true;
+    chat.petCorner = '${a['petCorner'] ?? 'br'}';
+    chat.petSize = (a['petSize'] as num? ?? 96).toDouble();
+    if (chat.pet && !petWas) {
+      chat.petPaths.clear(); // 重新要動畫（人物可能換過）
+      chat.petAsked.clear();
+    }
+    chat.notify();
+  });
+  Bridge.on('petClip', (a) {
+    chat.petPaths['${a['state']}'] = '${a['path']}';
     chat.notify();
   });
   Bridge.on('opts', (a) {
@@ -740,6 +778,7 @@ void _onEv(Map e) {
       _assistant().parts.add(Part.ask(e['id'] as int, '${e['tool']}', e['input']));
     case 'done':
       chat.busy = false;
+      chat.doneAt = DateTime.now();
       _stopTicker();
       _expireAsks();
       if (e['error'] != null) _assistant().parts.add(Part.text('⚠️ ${e['error']}'));
@@ -945,10 +984,10 @@ class ChatApp extends StatelessWidget {
         body: ListenableBuilder(
           listenable: chat,
           builder: (context, _) => nativeUi
-              ? _Pane()
+              ? const ChatBackdrop(child: _Pane())
               : Row(children: [
                   if (!chat.sideHidden) SizedBox(width: 272, child: _Side()),
-                  Expanded(child: Column(children: [_Bar(), Expanded(child: _Pane())])),
+                  Expanded(child: Column(children: [_Bar(), const Expanded(child: ChatBackdrop(child: _Pane()))])),
                 ]),
         ),
       ),
@@ -1002,6 +1041,7 @@ class _PaneState extends State<_Pane> {
       if (f != far) setState(() => far = f);
     });
     chat.draft.addListener(_fill);
+    chat.wantFocus.addListener(_focusInput);
     chat.heard.addListener(_heard);
     chat.toast.addListener(_toast);
   }
@@ -1016,6 +1056,8 @@ class _PaneState extends State<_Pane> {
     input.text = '$_spokenBase$sep$t';
     input.selection = TextSelection.collapsed(offset: input.text.length);
   }
+
+  void _focusInput() => WidgetsBinding.instance.addPostFrameCallback((_) => focus.requestFocus());
 
   void _fill() {
     final d = chat.draft.value;
@@ -1073,7 +1115,7 @@ class _PaneState extends State<_Pane> {
   }
 
   Widget _mainView() => ColoredBox(
-        color: _C.bg,
+        color: Colors.transparent, // 底色和背景圖在 ChatBackdrop
         child: Column(children: [
           Expanded(
             child: Stack(children: [
@@ -1893,7 +1935,6 @@ class _PaneState extends State<_Pane> {
                     child: _expandable(TextField(
                       controller: input,
                       focusNode: focus,
-                      autofocus: true,
                       minLines: chat.bigInput ? null : 1,
                       maxLines: chat.bigInput ? null : 8,
                       expands: chat.bigInput,
@@ -2076,6 +2117,7 @@ class _PaneState extends State<_Pane> {
   @override
   void dispose() {
     chat.draft.removeListener(_fill);
+    chat.wantFocus.removeListener(_focusInput);
     chat.toast.removeListener(_toast);
     _toastTimer?.cancel();
     scroll.dispose();
@@ -2688,4 +2730,108 @@ class GlassBtn extends StatelessWidget {
         color: blue ? Colors.white : null,
         onTap: onTap,
       );
+}
+
+
+// ───────────────────────── 背景圖與角落的桌面寵物 ─────────────────────────
+
+/// 對話區後面墊背景圖，角落放桌面寵物（點不到，不擋操作）
+class ChatBackdrop extends StatelessWidget {
+  final Widget child;
+  const ChatBackdrop({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: chat, builder: (context, _) => _stack());
+
+  Widget _stack() => Stack(fit: StackFit.expand, children: [
+        ColoredBox(color: _C.bg),
+        if (chat.bg != null && chat.bgOpacity > 0)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ChatBg(
+                path: chat.bg!,
+                opacity: chat.bgOpacity,
+                fit: chat.bgFit,
+                zoom: chat.bgZoom,
+                x: chat.bgX,
+                y: chat.bgY,
+                blur: chat.bgBlur,
+              ),
+            ),
+          ),
+        child,
+        if (chat.pet) const _CornerPet(),
+      ]);
+}
+
+/// 背景圖：怎麼放、放大、位置、模糊、透明度（設定視窗的預覽也用這個）
+class ChatBg extends StatelessWidget {
+  final String path, fit;
+  final double opacity, zoom, x, y, blur;
+  const ChatBg({super.key, required this.path, required this.opacity, required this.fit, required this.zoom, required this.x, required this.y, required this.blur});
+
+  @override
+  Widget build(BuildContext context) {
+    final file = File(path);
+    if (!file.existsSync()) return const SizedBox();
+    final align = Alignment(x, y);
+    Widget img = switch (fit) {
+      'tile' => Image.file(file, repeat: ImageRepeat.repeat, alignment: align, fit: BoxFit.none, scale: 1 / zoom),
+      'center' => Image.file(file, fit: BoxFit.none, alignment: align, scale: 1 / zoom),
+      'contain' => Image.file(file, fit: BoxFit.contain, alignment: align),
+      'fill' => Image.file(file, fit: BoxFit.fill),
+      _ => Image.file(file, fit: BoxFit.cover, alignment: align),
+    };
+    // 填滿／完整顯示再放大：以位置為中心放大，等於裁切
+    if (zoom > 1 && (fit == 'cover' || fit == 'contain')) {
+      img = Transform.scale(scale: zoom, alignment: align, child: img);
+    }
+    if (blur > 0) {
+      img = ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.decal), child: img);
+    }
+    return ClipRect(child: Opacity(opacity: opacity, child: SizedBox.expand(child: img)));
+  }
+}
+
+class _CornerPet extends StatelessWidget {
+  const _CornerPet();
+
+  String get _state {
+    final asking = chat.msgs.isNotEmpty && chat.msgs.last.parts.any((p) => p.type == 'ask' && p.answer == null);
+    if (asking) return 'waiting';
+    if (chat.busy) return 'working';
+    if (chat.doneAt != null && DateTime.now().difference(chat.doneAt!) < const Duration(seconds: 8)) return 'happy';
+    return 'idle';
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final st = _state;
+        // 做完的開心動畫：時間到換回平常
+        if (st == 'happy') Future.delayed(const Duration(seconds: 8, milliseconds: 50), chat.notify);
+        final path = chat.petPaths[st] ?? chat.petPaths['idle'];
+        if (chat.petPaths[st] == null && chat.petAsked.add(st)) Bridge.send({'cmd': 'petClip', 'state': st});
+        if (path == null) return const SizedBox();
+        // 不能太大：最多佔視窗短邊的 25%
+        final size = math.min(chat.petSize, math.min(box.maxWidth, box.maxHeight) * .25);
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        final right = chat.petCorner.endsWith('r');
+        final bottom = chat.petCorner.startsWith('b');
+        // 下面的角落避開輸入框
+        final inputH = chat.opened || chat.picking ? 132.0 : 16.0;
+        return Stack(children: [
+          Positioned(
+            right: right ? 14 : null,
+            left: right ? null : 14,
+            bottom: bottom ? inputH : null,
+            top: bottom ? null : 14,
+            width: size,
+            height: size,
+            child: IgnorePointer(
+              child: Image.file(File(path),
+                  key: ValueKey(path), fit: BoxFit.contain, cacheWidth: (size * dpr).round(), gaplessPlayback: true),
+            ),
+          ),
+        ]);
+      });
 }

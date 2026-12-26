@@ -31,6 +31,10 @@ use std::{
 #[derive(Deserialize, Debug)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 enum Cmd {
+    /// 角落的桌面寵物：要這個狀態（idle／working／waiting／happy）的動畫檔
+    PetClip {
+        state: String,
+    },
     /// 選單「結束筋斗雲」：連桌面寵物一起結束
     QuitAll,
     /// 選單「放大／縮小文字」
@@ -347,12 +351,40 @@ fn ui_config() -> Value {
         "sendKey": c.send_key,
         "speechLang": c.speech_lang,
         "hotkey": if c.hotkey { c.hotkey_keys.clone() } else { String::new() },
+        "bg": if c.chat_bg.is_empty() || !std::path::Path::new(&c.chat_bg).is_file() { Value::Null } else { json!(c.chat_bg) },
+        "bgOpacity": c.chat_bg_opacity,
+        "bgFit": c.chat_bg_fit,
+        "bgZoom": c.chat_bg_zoom,
+        "bgX": c.chat_bg_x,
+        "bgY": c.chat_bg_y,
+        "bgBlur": c.chat_bg_blur,
+        "pet": crate::config::components().0 && c.chat_pet,
+        "petCorner": c.chat_pet_corner,
+        "petSize": c.chat_pet_size,
         "lang": match crate::i18n::Lang::pick(&c.lang) {
             crate::i18n::Lang::Zh => "zh",
             crate::i18n::Lang::Ja => "ja",
             crate::i18n::Lang::En => "en",
         },
     })
+}
+
+/// 角落桌面寵物的動畫：照目前設定檔這個狀態用的人物，存一份到設定資料夾給畫面讀
+fn pet_clip(state: &str) -> Option<String> {
+    if !["idle", "working", "waiting", "happy", "sleeping"].contains(&state) {
+        return None;
+    }
+    let c = crate::config::Config::load().0;
+    let who = c.active().state(state).map_or(crate::config::GOKU, |s| s.character.as_str()).to_owned();
+    let bytes = crate::library::source(&who, state).read()?;
+    let dir = crate::config::dir().join("chat-pet");
+    std::fs::create_dir_all(&dir).ok()?;
+    let safe: String = who.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    let f = dir.join(format!("{safe}-{state}.anim"));
+    if std::fs::read(&f).ok().as_deref() != Some(bytes.as_slice()) {
+        std::fs::write(&f, &bytes).ok()?;
+    }
+    Some(f.to_string_lossy().into_owned())
 }
 
 /// 設定視窗用：所有來源的資料（名稱、圖示、種類…）和預設模型等
@@ -751,7 +783,8 @@ impl Chat {
             Event::Focus(mini) => {
                 self.ui.call("focus", &json!(null));
                 if mini {
-                    self.ui.call("compact", &json!(true));
+                    let c = crate::config::Config::load().0;
+                    self.ui.call("compact", &json!({"w": c.chat_mini_w, "h": c.chat_mini_h}));
                 }
             }
             Event::Loaded(source, id, msgs) => {
@@ -1215,6 +1248,11 @@ impl Chat {
             Cmd::Settings => {
                 // 請桌面寵物那隻打開設定，直接到「聊天」那一區
                 let _ = std::fs::write(crate::config::dir().join("open-settings"), "settings:chat");
+            }
+            Cmd::PetClip { state } => {
+                if let Some(path) = pet_clip(&state) {
+                    self.ui.call("petClip", &json!({"state": state, "path": path}));
+                }
             }
             Cmd::QuitAll => {
                 let _ = std::fs::write(crate::config::dir().join("open-settings"), "quit");

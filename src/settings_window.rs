@@ -154,6 +154,10 @@ enum Cmd {
     },
     /// 選單「結束筋斗雲（包含桌面寵物）」
     QuitAll,
+    /// 聊天視窗的背景圖：複製一份到設定資料夾；None＝拿掉
+    ChatBg {
+        path: Option<PathBuf>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Debug)]
@@ -543,6 +547,22 @@ impl Settings {
                 p.save();
                 self.chat_reply(None);
             }
+            Cmd::ChatBg { path } => {
+                let mut c = self.config.clone();
+                match path.map(|p| set_chat_bg(&p)) {
+                    Some(Err(e)) => {
+                        self.chat_notice(Err(e));
+                        return true;
+                    }
+                    Some(Ok(dest)) => c.chat_bg = dest,
+                    None => c.chat_bg.clear(),
+                }
+                let old = self.config.chat_bg.clone();
+                if !old.is_empty() && old != c.chat_bg {
+                    let _ = fs::remove_file(&old);
+                }
+                self.store(c, true);
+            }
             Cmd::QuitAll => {
                 let _ = fs::write(config::dir().join("open-settings"), "quit");
             }
@@ -629,6 +649,27 @@ impl Settings {
         }
         true
     }
+}
+
+/// 背景圖複製到設定資料夾的 chat-bg/（原檔搬走也不影響）
+fn set_chat_bg(p: &Path) -> Result<String, String> {
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_lowercase)
+        .filter(|e| ["png", "jpg", "jpeg", "gif", "webp"].contains(&e.as_str()))
+        .ok_or("只能用 PNG、JPG、GIF、WebP 圖片")?;
+    if fs::metadata(p).map_err(|e| e.to_string())?.len() > 30 << 20 {
+        return Err("圖片太大（最多 30 MB）".into());
+    }
+    let dir = config::dir().join("chat-bg");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let dest = dir.join(format!("bg-{stamp}.{ext}"));
+    fs::copy(p, &dest).map_err(|e| format!("存不進去：{e}"))?;
+    Ok(dest.to_string_lossy().into_owned())
 }
 
 /// `start` 開發用：空字串開設定，`lines:狀態`、`import:狀態`、`when:狀態`、`transfer:export` 直接開小視窗

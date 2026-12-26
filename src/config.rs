@@ -2,7 +2,11 @@
 //! 檔案可能是舊版、壞掉或來自別人的備份，所以讀進來一律先 `sanitize`。
 
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, fs, path::PathBuf};
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -177,6 +181,28 @@ pub struct Config {
     pub chat_theme: String,
     /// 聊天文字大小（12～20）
     pub chat_font: u32,
+    /// 聊天視窗的背景圖（設定資料夾裡 chat-bg/ 的副本，空的＝沒有）
+    pub chat_bg: String,
+    /// 背景不透明度（0～100）
+    pub chat_bg_opacity: u32,
+    /// 怎麼放："cover" 填滿裁切、"contain" 完整顯示、"fill" 拉伸、"center" 原尺寸置中、"tile" 並排
+    pub chat_bg_fit: String,
+    /// 放大（100～400%），配合位置就是裁切
+    pub chat_bg_zoom: u32,
+    /// 位置（-100～100，0 是正中間）
+    pub chat_bg_x: i32,
+    pub chat_bg_y: i32,
+    /// 模糊（0～30）
+    pub chat_bg_blur: u32,
+    /// 在聊天視窗角落顯示桌面寵物（要有裝桌面寵物）
+    pub chat_pet: bool,
+    /// 哪個角落："br"、"bl"、"tr"、"tl"
+    pub chat_pet_corner: String,
+    /// 大小（48～160 點；畫面上最多佔視窗短邊的 25%）
+    pub chat_pet_size: u32,
+    /// 點人物打開的小聊天視窗大小
+    pub chat_mini_w: u32,
+    pub chat_mini_h: u32,
 }
 
 impl Config {
@@ -301,6 +327,18 @@ impl Default for Config {
             speech_lang: String::new(),
             chat_theme: "system".into(),
             chat_font: 14,
+            chat_bg: String::new(),
+            chat_bg_opacity: 35,
+            chat_bg_fit: "cover".into(),
+            chat_bg_zoom: 100,
+            chat_bg_x: 0,
+            chat_bg_y: 0,
+            chat_bg_blur: 0,
+            chat_pet: false,
+            chat_pet_corner: "br".into(),
+            chat_pet_size: 96,
+            chat_mini_w: 460,
+            chat_mini_h: 620,
         }
     }
 }
@@ -496,6 +534,25 @@ impl Config {
         self.opacity = self.opacity.clamp(20, 100);
         self.scale = self.scale.clamp(75, 200);
         self.chat_font = self.chat_font.clamp(12, 20);
+        // 背景圖只能是設定資料夾 chat-bg/ 裡的檔案
+        let bg_dir = dir().join("chat-bg");
+        if !self.chat_bg.is_empty() && !Path::new(&self.chat_bg).starts_with(&bg_dir) {
+            self.chat_bg.clear();
+        }
+        self.chat_bg_opacity = self.chat_bg_opacity.min(100);
+        if !["cover", "contain", "fill", "center", "tile"].contains(&self.chat_bg_fit.as_str()) {
+            self.chat_bg_fit = "cover".into();
+        }
+        self.chat_bg_zoom = self.chat_bg_zoom.clamp(100, 400);
+        self.chat_bg_x = self.chat_bg_x.clamp(-100, 100);
+        self.chat_bg_y = self.chat_bg_y.clamp(-100, 100);
+        self.chat_bg_blur = self.chat_bg_blur.min(30);
+        if !["br", "bl", "tr", "tl"].contains(&self.chat_pet_corner.as_str()) {
+            self.chat_pet_corner = "br".into();
+        }
+        self.chat_pet_size = self.chat_pet_size.clamp(48, 160);
+        self.chat_mini_w = self.chat_mini_w.clamp(360, 900);
+        self.chat_mini_h = self.chat_mini_h.clamp(400, 1000);
         if !["full", "lite"].contains(&self.glass.as_str()) {
             self.glass = "full".into();
         }

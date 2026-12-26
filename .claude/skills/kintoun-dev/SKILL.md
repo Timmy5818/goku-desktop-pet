@@ -126,6 +126,8 @@ description: 開發、修改、測試、打包或發布「筋斗雲」時使用�
 - 管家打開畫面時給 `-AppleLanguages (zh-Hant|ja|en)`（`Config::ui_args`），Info.plist 有 `CFBundleLocalizations`，系統自己加的項目（聽寫、全螢幕、側邊欄）才會跟著語言。`NSWindow.allowsAutomaticWindowTabbing = false`。
 - **翻譯**：Dart 用 `tr()`，Swift 用 `L()`，兩邊讀同一份 `app/assets/i18n.json`（Swift 從 App.framework 的 flutter_assets 讀）。有數字或名稱的用 rules。新增文字要補日文和英文；字典一行一條（別用 indent 重排整份）。
 - **聊天匯入匯出**：`src/chat/backup.rs`，zip（`.chatbackup`）＝ `chat-backup.json`（chat.json＋聊天相關設定＋勾選時的 API 金鑰明碼）＋`icons/`＋`chats/`。實測：`KINTOUN_DIR=暫存 cargo test --release backup -- --ignored --test-threads=1`（會碰鑰匙圈，測完自己刪）。
+- **背景圖與角落寵物**：設定存在 `chat_bg*`、`chat_pet*`、`chat_mini_w/h`；背景圖複製到設定資料夾 `chat-bg/`（sanitize 只接受這裡的檔案）。聊天畫面的底色和背景都在 `ChatBackdrop`（`_mainView` 是透明的，別再加底色蓋住背景）。角落寵物用 `petClip` 跟管家要該狀態的動畫檔（存到 `chat-pet/`）。
+- 只裝一種元件時：首頁另一張卡片反白，點了顯示「要安裝」；聊天區的桌面寵物設定用 `petOnly()` 包起來。
 - 開發截圖：`KINTOUN_CHAT_SHOT=資料夾` 每 3 秒存聊天畫面（Flutter 畫的部分，不含系統側欄）。
 
 ## 常做的事

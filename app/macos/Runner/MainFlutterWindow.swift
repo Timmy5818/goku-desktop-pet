@@ -279,8 +279,13 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
         NSWorkspace.shared.open(url)
       } else if call.method == "prompt", let a = call.arguments as? [String: Any] {
         return self?.side.askValue(a["title"] as? String ?? "", a["value"] as? String ?? "", result) ?? result(nil)
-      } else if call.method == "compact", let on = call.arguments as? Bool {
-        self?.compact(on)
+      } else if call.method == "compact" {
+        if let m = call.arguments as? [String: Any] {
+          let w = (m["w"] as? NSNumber)?.doubleValue ?? 460, h = (m["h"] as? NSNumber)?.doubleValue ?? 620
+          self?.compact(true, size: NSSize(width: w, height: h))
+        } else {
+          self?.compact(call.arguments as? Bool ?? false)
+        }
       } else if call.method == "focus" {
         if self?.window?.isMiniaturized == true { self?.window?.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
@@ -329,12 +334,11 @@ final class ChatWindowParts: NSObject, NSToolbarDelegate, AVSpeechSynthesizerDel
   @objc private func noop() {}
 
   /// 小視窗：收起側欄、縮小，放在滑鼠旁邊（點人物打開時，像泡泡一樣）
-  private func compact(_ on: Bool) {
+  private func compact(_ on: Bool, size: NSSize = NSSize(width: 460, height: 620)) {
     guard let w = window else { return }
     sideItem?.isCollapsed = on
     guard on else { return }
-    w.contentMinSize = NSSize(width: 400, height: 420)
-    let size = NSSize(width: 460, height: 620)
+    w.contentMinSize = NSSize(width: 360, height: 400)
     let m = NSEvent.mouseLocation
     let vis = (NSScreen.screens.first { NSMouseInRect(m, $0.frame, false) } ?? w.screen ?? NSScreen.main)?.visibleFrame ?? .zero
     var o = NSPoint(x: m.x - size.width - 20, y: m.y - size.height / 2)
